@@ -44,8 +44,9 @@
 mod types_reexport {
     pub use crate::plugin_ipc::{
         Application, Cell, CellAttrs, Completions, CursorStyle, DashboardKind, DashboardRequest,
-        Descriptor, Ffon, Frame, Key, Keysym, ListItem, NavigationRequest, OauthReply, Palette,
-        PollResult, ProviderOp, SearchResult, Selection, TierStanding, TierStatus,
+        Descriptor, Ffon, Frame, Key, Keysym, ListItem, Mouse, MouseButton, MouseKind,
+        NavigationRequest, OauthReply, Palette, PollResult, ProviderOp, SearchResult, Selection,
+        TierStanding, TierStatus,
     };
 }
 pub use types_reexport::*;
@@ -439,6 +440,12 @@ pub trait Plugin: Sized + 'static {
     }
 
     fn dashboard_key(&mut self, _key: Key) -> bool {
+        false
+    }
+
+    /// A click, a drag or a wheel notch on the dashboard, at a cell. Return
+    /// `true` when it was used. The app keeps the right button for itself.
+    fn dashboard_mouse(&mut self, _mouse: Mouse) -> bool {
         false
     }
     fn dashboard_text(&mut self, _text: &str) {}

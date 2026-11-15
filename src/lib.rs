@@ -86,7 +86,8 @@ pub mod url_fetcher;
 
 pub use dashboard::{
     CellAttrs, DashboardCell, DashboardCursor, DashboardFrame, DashboardKey, DashboardKeysym,
-    DashboardKind, DashboardPalette, DashboardRequest, DashboardSelection,
+    DashboardKind, DashboardMouse, DashboardMouseButton, DashboardMouseKind, DashboardPalette,
+    DashboardRequest, DashboardSelection,
 };
 pub use ffon::{FfonElement, FfonObject, IdArray};
 pub use placeholders::{

@@ -18,8 +18,8 @@ use crate::plugin_manifest::Permissions;
 /// 1.3 the live extended search (`Request::StartExtendedSearch`,
 /// `Request::TakeExtendedSearchItems`, `Request::StopExtendedSearch`), 1.4
 /// `Request::Completions` (the second `:` of a session, see
-/// [`COMPOSE_COMMAND`]).
-pub const PROTOCOL_VERSION: &str = "1.4";
+/// [`COMPOSE_COMMAND`]), 1.5 `Request::DashboardMouse`.
+pub const PROTOCOL_VERSION: &str = "1.5";
 
 /// The `abi` a release of a plugin process names in `release.json`. An app
 /// from before sicompass 0.3 does not know it and refuses the release rather

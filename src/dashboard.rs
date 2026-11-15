@@ -260,6 +260,41 @@ pub struct DashboardKey {
     pub alt: bool,
 }
 
+/// A mouse event forwarded while the provider is in the interactive dashboard,
+/// at the cell under the pointer (0-based, clamped to the grid). The app keeps
+/// the right button for itself, so it never arrives here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DashboardMouse {
+    pub kind: DashboardMouseKind,
+    /// The button pressed or released, or held during a motion. `None` for a
+    /// motion with no button held and for the wheel.
+    pub button: Option<DashboardMouseButton>,
+    pub col: u16,
+    pub row: u16,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+/// What happened, for a [`DashboardMouse`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DashboardMouseKind {
+    Press,
+    Release,
+    Motion,
+    /// One notch of the wheel away from the user.
+    WheelUp,
+    /// One notch of the wheel towards the user.
+    WheelDown,
+}
+
+/// A button the dashboard can be told about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DashboardMouseButton {
+    Left,
+    Middle,
+}
+
 /// A request from a provider for the app to switch its dashboard mode.
 ///
 /// Returned by [`crate::Provider::take_dashboard_request`]. The app polls

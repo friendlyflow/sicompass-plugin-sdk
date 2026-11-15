@@ -1,5 +1,6 @@
 use crate::dashboard::{
-    DashboardFrame, DashboardKey, DashboardKind, DashboardPalette, DashboardRequest,
+    DashboardFrame, DashboardKey, DashboardKind, DashboardMouse, DashboardPalette,
+    DashboardRequest,
 };
 use crate::ffon::FfonElement;
 use crate::timeline::TimelineEntry;
@@ -549,6 +550,14 @@ pub trait Provider: Send + 'static {
     /// enabled `?2004`. The default forwards verbatim to `dashboard_text`.
     fn dashboard_paste(&mut self, text: &str) {
         self.dashboard_text(text);
+    }
+
+    /// Forward a mouse event (a click, a drag, a wheel notch) to the provider
+    /// while it owns the interactive dashboard. Return `true` if it was used and
+    /// the app should redraw. Default: ignored, so a provider that wants no mouse
+    /// does nothing.
+    fn dashboard_mouse(&mut self, _event: DashboardMouse) -> bool {
+        false
     }
 
     /// Notify the provider that the cell-grid viewport has a new size.

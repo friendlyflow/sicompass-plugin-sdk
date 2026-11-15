@@ -423,6 +423,7 @@ fn dispatch<T: Plugin>(p: &mut T, search: &mut Option<SearchJob>, request: Reque
         ),
         Request::CommandListItems(cmd) => R::ListItems(p.command_list_items(&cmd)),
         Request::Completions => R::Completions(p.completions()),
+        Request::DashboardMouse(m) => R::Bool(p.dashboard_mouse(m)),
         Request::ExecuteCommand { cmd, selection } => {
             R::Bool(if cmd == super::RENDER_URL_COMMAND {
                 p.render_url(&selection)

@@ -160,6 +160,9 @@ pub enum Request {
     /// [`Response::Completions`]. Asked once as second command mode opens.
     /// Since protocol 1.4.
     Completions,
+    /// A mouse event on the interactive dashboard, answered with `Bool` (used it).
+    /// Since protocol 1.5.
+    DashboardMouse(Mouse),
 }
 
 /// What a plugin is told when it starts.
@@ -485,6 +488,24 @@ mod tests {
             Request::TakeExtendedSearchItems,
             Request::StopExtendedSearch,
             Request::Completions,
+            Request::DashboardMouse(Mouse {
+                kind: MouseKind::Press,
+                button: Some(MouseButton::Left),
+                col: 3,
+                row: 7,
+                ctrl: false,
+                shift: true,
+                alt: false,
+            }),
+            Request::DashboardMouse(Mouse {
+                kind: MouseKind::WheelDown,
+                button: None,
+                col: 0,
+                row: u16::MAX,
+                ctrl: true,
+                shift: false,
+                alt: true,
+            }),
         ];
         for (i, request) in requests.into_iter().enumerate() {
             round_trip(Message::Call {

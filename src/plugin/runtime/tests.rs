@@ -93,6 +93,11 @@ impl Plugin for Echo {
     fn allows_scroll_prefetch(&self) -> bool {
         false
     }
+    /// Uses a left press only, so a test can tell its answer from the default.
+    fn dashboard_mouse(&mut self, mouse: crate::plugin::Mouse) -> bool {
+        mouse.kind == crate::plugin::MouseKind::Press
+            && mouse.button == Some(crate::plugin::MouseButton::Left)
+    }
     fn extended_search(&self) -> Option<crate::plugin::ExtendedSearch> {
         let root = self.path.clone();
         match root.as_str() {
@@ -347,6 +352,35 @@ fn allows_scroll_prefetch_is_the_plugins_answer() {
     init(&mut app, Vec::new());
     assert_eq!(
         app.call(Request::AllowsScrollPrefetch).0,
+        Response::Bool(false)
+    );
+    app.close();
+}
+
+/// A mouse event reaches the plugin's `dashboard_mouse`, and its answer the app.
+#[test]
+fn dashboard_mouse_is_the_plugins_answer() {
+    use crate::plugin::{Mouse, MouseButton, MouseKind};
+    let _turn = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let mut app = App::start();
+    init(&mut app, Vec::new());
+    let mouse = |kind, button| Mouse {
+        kind,
+        button,
+        col: 4,
+        row: 2,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    assert_eq!(
+        app.call(Request::DashboardMouse(mouse(MouseKind::Press, Some(MouseButton::Left))))
+            .0,
+        Response::Bool(true)
+    );
+    assert_eq!(
+        app.call(Request::DashboardMouse(mouse(MouseKind::WheelUp, None)))
+            .0,
         Response::Bool(false)
     );
     app.close();

@@ -105,6 +105,82 @@ pub struct Frame {
     pub cursor_style: CursorStyle,
 }
 
+/// A mouse event on the interactive dashboard, at a cell. See
+/// [`crate::DashboardMouse`]. Since protocol 1.5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mouse {
+    pub kind: MouseKind,
+    pub button: Option<MouseButton>,
+    pub col: u16,
+    pub row: u16,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MouseKind {
+    Press,
+    Release,
+    Motion,
+    WheelUp,
+    WheelDown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MouseButton {
+    Left,
+    Middle,
+}
+
+impl From<Mouse> for crate::DashboardMouse {
+    fn from(m: Mouse) -> Self {
+        use crate::{DashboardMouseButton as B, DashboardMouseKind as K};
+        crate::DashboardMouse {
+            kind: match m.kind {
+                MouseKind::Press => K::Press,
+                MouseKind::Release => K::Release,
+                MouseKind::Motion => K::Motion,
+                MouseKind::WheelUp => K::WheelUp,
+                MouseKind::WheelDown => K::WheelDown,
+            },
+            button: m.button.map(|b| match b {
+                MouseButton::Left => B::Left,
+                MouseButton::Middle => B::Middle,
+            }),
+            col: m.col,
+            row: m.row,
+            ctrl: m.ctrl,
+            shift: m.shift,
+            alt: m.alt,
+        }
+    }
+}
+
+impl From<crate::DashboardMouse> for Mouse {
+    fn from(m: crate::DashboardMouse) -> Self {
+        use crate::{DashboardMouseButton as B, DashboardMouseKind as K};
+        Mouse {
+            kind: match m.kind {
+                K::Press => MouseKind::Press,
+                K::Release => MouseKind::Release,
+                K::Motion => MouseKind::Motion,
+                K::WheelUp => MouseKind::WheelUp,
+                K::WheelDown => MouseKind::WheelDown,
+            },
+            button: m.button.map(|b| match b {
+                B::Left => MouseButton::Left,
+                B::Middle => MouseButton::Middle,
+            }),
+            col: m.col,
+            row: m.row,
+            ctrl: m.ctrl,
+            shift: m.shift,
+            alt: m.alt,
+        }
+    }
+}
+
 /// The host's active colours, packed `0xRRGGBBAA`, handed to the provider
 /// before each `dashboard_render` so a dashboard matches the list around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
