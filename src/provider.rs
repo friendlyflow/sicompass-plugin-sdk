@@ -1,6 +1,5 @@
 use crate::dashboard::{
-    DashboardFrame, DashboardKey, DashboardKind, DashboardMouse, DashboardPalette,
-    DashboardRequest,
+    DashboardFrame, DashboardKey, DashboardKind, DashboardMouse, DashboardPalette, DashboardRequest,
 };
 use crate::ffon::FfonElement;
 use crate::timeline::TimelineEntry;

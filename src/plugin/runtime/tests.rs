@@ -374,8 +374,11 @@ fn dashboard_mouse_is_the_plugins_answer() {
         alt: false,
     };
     assert_eq!(
-        app.call(Request::DashboardMouse(mouse(MouseKind::Press, Some(MouseButton::Left))))
-            .0,
+        app.call(Request::DashboardMouse(mouse(
+            MouseKind::Press,
+            Some(MouseButton::Left)
+        )))
+        .0,
         Response::Bool(true)
     );
     assert_eq!(
