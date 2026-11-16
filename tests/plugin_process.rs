@@ -14,13 +14,35 @@ fn fixture() -> std::path::PathBuf {
     // With `build.build-dir` set in a cargo config the test runs from there, while cargo
     // still puts finished programs in the target folder.
     let exe = std::env::current_exe().unwrap();
-    let profile = exe.parent().unwrap().parent().unwrap();
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target"));
+    // The profile is the folder above the `deps` or `build` on the way to the
+    // test: `debug/deps/<test>` until Rust 1.99,
+    // `debug/build/<package>/<hash>/.../<test>` from 1.100. Inside the target
+    // directory that is the outermost one below it. Outside it (a build-dir)
+    // nothing bounds the search, so it is the innermost one.
+    let is_deps_or_build = |a: &&std::path::Path| {
+        matches!(
+            a.file_name().and_then(|n| n.to_str()),
+            Some("deps" | "build")
+        )
+    };
+    let fallback = exe.parent().unwrap().parent().unwrap();
     let profile_dir = if exe.starts_with(&target) {
-        profile.to_path_buf()
+        exe.ancestors()
+            .take_while(|a| *a != target.as_path())
+            .filter(is_deps_or_build)
+            .last()
+            .and_then(|a| a.parent())
+            .unwrap_or(fallback)
+            .to_path_buf()
     } else {
+        let profile = exe
+            .ancestors()
+            .find(is_deps_or_build)
+            .and_then(|a| a.parent())
+            .unwrap_or(fallback);
         target.join(profile.file_name().unwrap())
     };
     let path = profile_dir.join("examples").join("stdio_plugin");
