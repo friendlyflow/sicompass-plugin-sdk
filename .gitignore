@@ -1,6 +1,5 @@
 /target
 Cargo.lock
-graphify-out/
 .claude/settings.local.json
 
 # examples/hello-plugin is its own workspace root, so it grows its own target

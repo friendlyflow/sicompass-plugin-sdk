@@ -41,17 +41,10 @@
           default = pkgs.mkShell {
             buildInputs = with pkgs; [
               rustToolchain
-              # graphify, the code-graph CLI, is a uv-installed Python tool.
-              uv
             ];
 
             shellHook = ''
               export RUST_SRC_PATH="${rustToolchain}/lib/rustlib/src/rust/library";
-
-              export PATH="$HOME/.local/bin:$PATH";
-              if ! command -v graphify >/dev/null 2>&1; then
-                uv tool install graphifyy >/dev/null 2>&1 || true;
-              fi
 
               # Hand interactive sessions to the user's login shell. $SHELL is
               # useless here (nix develop overwrites it with its own bash), so
