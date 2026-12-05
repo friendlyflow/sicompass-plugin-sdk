@@ -466,6 +466,26 @@ pub trait Plugin: Sized + 'static {
 
     /// The app's active colours, before each [`Plugin::dashboard_render`].
     fn set_dashboard_palette(&mut self, _palette: Palette) {}
+
+    // ---- Canvas ------------------------------------------------------------
+
+    /// A canvas in place of the cell grid, for a plugin whose descriptor says
+    /// `DashboardKind::Interactive`: asked once as the dashboard opens. `None`,
+    /// the default, keeps the grid. Sprites and sounds named
+    /// `asset:<plugin>/<file>` must be this plugin's own. An app older than
+    /// protocol 1.6 never asks, and calls [`Plugin::dashboard_render`] instead:
+    /// answer that with [`crate::canvas::needs_newer_app`]. See [`crate::canvas`].
+    fn canvas_spec(&mut self) -> Option<crate::canvas::CanvasSpec> {
+        None
+    }
+
+    /// One frame of the canvas. The app does not wait for it: it draws the last
+    /// frame it has while this one is on its way, so a slow frame shows late
+    /// rather than holding the app up. Events that came in meanwhile arrive
+    /// together in the next input.
+    fn canvas_frame(&mut self, _input: crate::canvas::CanvasInput) -> crate::canvas::CanvasFrame {
+        crate::canvas::CanvasFrame::default()
+    }
 }
 
 #[cfg(test)]

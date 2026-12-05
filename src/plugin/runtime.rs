@@ -516,6 +516,8 @@ fn dispatch<T: Plugin>(p: &mut T, search: &mut Option<SearchJob>, request: Reque
             *search = None;
             R::Unit
         }
+        Request::CanvasSpec => R::CanvasSpec(p.canvas_spec()),
+        Request::CanvasFrame(input) => R::CanvasFrame(p.canvas_frame(input)),
     }
 }
 

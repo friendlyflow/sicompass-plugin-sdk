@@ -18,8 +18,9 @@ use crate::plugin_manifest::Permissions;
 /// 1.3 the live extended search (`Request::StartExtendedSearch`,
 /// `Request::TakeExtendedSearchItems`, `Request::StopExtendedSearch`), 1.4
 /// `Request::Completions` (the second `:` of a session, see
-/// [`COMPOSE_COMMAND`]), 1.5 `Request::DashboardMouse`.
-pub const PROTOCOL_VERSION: &str = "1.5";
+/// [`COMPOSE_COMMAND`]), 1.5 `Request::DashboardMouse`, 1.6 the canvas
+/// (`Request::CanvasSpec`, `Request::CanvasFrame`).
+pub const PROTOCOL_VERSION: &str = "1.6";
 
 /// The `abi` a release of a plugin process names in `release.json`. An app
 /// from before sicompass 0.3 does not know it and refuses the release rather
@@ -230,6 +231,8 @@ mod tests {
         assert!(protocol_has(PROTOCOL_VERSION, "1.1"));
         assert!(protocol_has(PROTOCOL_VERSION, "1.2"));
         assert!(protocol_has(PROTOCOL_VERSION, "1.3"));
+        assert!(protocol_has(PROTOCOL_VERSION, "1.6"));
+        assert!(!protocol_has("1.5", "1.6"));
         assert!(!protocol_has("1.2", "1.3"));
         assert!(!protocol_has("1.1", "1.2"));
         assert!(!protocol_has("1.0", "1.1"));

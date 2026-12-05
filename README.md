@@ -156,7 +156,8 @@ nix develop                               # optional, brings the toolchain
 cargo test --all --features plugin,package
 ```
 
-`examples/hello-plugin` is a complete small plugin to start from.
+`examples/hello-plugin` is a complete small plugin to start from, and
+`examples/canvas-plugin` a small game (a canvas, see `sicompass_sdk::canvas`).
 
 ## Releasing
 

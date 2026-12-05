@@ -70,6 +70,7 @@ window short.
    (cd tools/sicompass-plugin && cargo test)
    (cd sicompass-sync && cargo test)
    (cd examples/hello-plugin && cargo test)
+   (cd examples/canvas-plugin && cargo test)
    ```
    Then prove the app builds against it without committing a patch:
    ```sh

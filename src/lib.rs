@@ -17,6 +17,7 @@
 // Naming an asset is portable (a plugin names its own files the same way); the
 // byte registry inside is host-only, gated within the module.
 pub mod assets;
+pub mod canvas;
 pub mod dashboard;
 pub mod ffon;
 // The multiline text field model behind `<input>`, shared by the app's Insert

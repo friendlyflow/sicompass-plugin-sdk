@@ -521,6 +521,30 @@ pub trait Provider: Send + 'static {
         DashboardKind::None
     }
 
+    /// A canvas in place of the cell grid, for a provider whose
+    /// [`Provider::dashboard_kind`] is [`DashboardKind::Interactive`]: asked once as
+    /// the dashboard opens. `None`, the default, keeps the grid. See
+    /// [`crate::canvas`].
+    fn canvas_spec(&mut self) -> Option<crate::canvas::CanvasSpec> {
+        None
+    }
+
+    /// One frame of the canvas [`Provider::canvas_spec`] described. Called every
+    /// frame while it shows, unless the frame before said `idle` and nothing
+    /// happened since.
+    ///
+    /// `None` is "no new frame yet": the app keeps drawing the last one and asks
+    /// again on its next frame, with the time and the events since. A provider that
+    /// draws in another process answers so while that process is still working on
+    /// the frame before, so a slow game never holds up the window. One that draws
+    /// in-process returns `Some` every time.
+    fn canvas_frame(
+        &mut self,
+        _input: crate::canvas::CanvasInput,
+    ) -> Option<crate::canvas::CanvasFrame> {
+        Some(crate::canvas::CanvasFrame::default())
+    }
+
     /// Render one frame of the interactive dashboard.
     ///
     /// Called every frame by the app while this provider is active in

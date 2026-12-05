@@ -218,7 +218,7 @@ impl DashboardFrame {
 ///   both themes, which makes it the right fill for a band or a rule.
 /// * `error` — the status line when something failed.
 /// * `ext_search`, `scroll_search` — the two find-highlight fills.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DashboardPalette {
     pub background: u32,
     pub text: u32,
@@ -277,7 +277,7 @@ pub struct DashboardMouse {
 }
 
 /// What happened, for a [`DashboardMouse`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DashboardMouseKind {
     Press,
     Release,
@@ -289,7 +289,7 @@ pub enum DashboardMouseKind {
 }
 
 /// A button the dashboard can be told about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DashboardMouseButton {
     Left,
     Middle,
@@ -315,7 +315,7 @@ pub enum DashboardRequest {
 /// providers handle printable input through `dashboard_text` and reach for
 /// `Char(c)` only when modifiers (e.g. Ctrl+letter) suppress the text-input
 /// event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DashboardKeysym {
     Enter,
     Backspace,

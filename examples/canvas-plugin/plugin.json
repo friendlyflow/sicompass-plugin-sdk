@@ -1,0 +1,8 @@
+{
+  "name": "bounce",
+  "displayName": "bounce",
+  "type": "process",
+  "entry": "plugin",
+  "version": "0.1.0",
+  "permissions": {}
+}

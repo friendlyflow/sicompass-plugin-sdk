@@ -163,6 +163,13 @@ pub enum Request {
     /// A mouse event on the interactive dashboard, answered with `Bool` (used it).
     /// Since protocol 1.5.
     DashboardMouse(Mouse),
+    /// The canvas the dashboard is instead of a cell grid, as
+    /// [`Response::CanvasSpec`]. Since protocol 1.6.
+    CanvasSpec,
+    /// One frame of the canvas, as [`Response::CanvasFrame`]. The app may send
+    /// other calls before the answer comes, which the plugin answers in order.
+    /// Since protocol 1.6.
+    CanvasFrame(crate::canvas::CanvasInput),
 }
 
 /// What a plugin is told when it starts.
@@ -215,6 +222,10 @@ pub enum Response {
     },
     /// Answers [`Request::Completions`]. Since protocol 1.4.
     Completions(Completions),
+    /// Answers [`Request::CanvasSpec`]. Since protocol 1.6.
+    CanvasSpec(Option<crate::canvas::CanvasSpec>),
+    /// Answers [`Request::CanvasFrame`]. Since protocol 1.6.
+    CanvasFrame(crate::canvas::CanvasFrame),
 }
 
 /// What a plugin asks the app.
@@ -506,6 +517,34 @@ mod tests {
                 shift: false,
                 alt: true,
             }),
+            Request::CanvasSpec,
+            Request::CanvasFrame(crate::canvas::CanvasInput {
+                width: 320.0,
+                height: 180.0,
+                px_per_unit: 2.5,
+                dt_ms: 16,
+                now_ms: u64::MAX,
+                events: vec![
+                    crate::canvas::CanvasEvent::KeyDown {
+                        key: crate::DashboardKeysym::Char(' '),
+                        ctrl: false,
+                        shift: true,
+                        alt: false,
+                        repeat: true,
+                    },
+                    crate::canvas::CanvasEvent::KeyUp(crate::DashboardKeysym::Left),
+                    crate::canvas::CanvasEvent::Mouse {
+                        kind: crate::DashboardMouseKind::Press,
+                        button: Some(crate::DashboardMouseButton::Left),
+                        x: 12.5,
+                        y: -0.25,
+                    },
+                ],
+                held: vec![crate::DashboardKeysym::Right, crate::DashboardKeysym::F(5)],
+                palette: Some(crate::DashboardPalette::default()),
+                reduce_motion: true,
+                focused: true,
+            }),
         ];
         for (i, request) in requests.into_iter().enumerate() {
             round_trip(Message::Call {
@@ -581,6 +620,98 @@ mod tests {
                 }],
             }),
             Response::Completions(Completions::default()),
+            Response::CanvasSpec(None),
+            Response::CanvasSpec(Some(crate::canvas::CanvasSpec {
+                size: crate::canvas::CanvasSize::Fit {
+                    width: 320.0,
+                    height: 180.0,
+                },
+                sprites: vec![
+                    crate::canvas::Sprite {
+                        id: 1,
+                        source: crate::canvas::SpriteSource::Asset("asset:arcade/ship.png".into()),
+                    },
+                    crate::canvas::Sprite {
+                        id: 2,
+                        source: crate::canvas::SpriteSource::Rgba {
+                            width: 1,
+                            height: 1,
+                            pixels: vec![1, 2, 3, 255],
+                        },
+                    },
+                ],
+                sounds: vec![crate::canvas::Sound {
+                    id: 7,
+                    source: crate::canvas::SoundSource::Pcm {
+                        rate: 22_050,
+                        channels: 2,
+                        samples: vec![i16::MIN, 0, i16::MAX],
+                    },
+                }],
+                smooth: true,
+                description: "meteors".into(),
+            })),
+            Response::CanvasFrame(crate::canvas::CanvasFrame {
+                ops: vec![
+                    crate::canvas::CanvasOp::Clear(0x000000FF),
+                    crate::canvas::CanvasOp::Rect {
+                        x: 1.0,
+                        y: 2.0,
+                        w: 3.0,
+                        h: 4.0,
+                        color: 0xFF0000FF,
+                        radius: 1.5,
+                        rotate: 0.125,
+                    },
+                    crate::canvas::CanvasOp::Line {
+                        x1: 0.0,
+                        y1: 0.0,
+                        x2: 10.0,
+                        y2: 5.0,
+                        width: 1.0,
+                        color: 0x00FF00FF,
+                    },
+                    crate::canvas::CanvasOp::Sprite {
+                        id: 1,
+                        x: 5.0,
+                        y: 6.0,
+                        w: 16.0,
+                        h: 16.0,
+                        src: Some([0.0, 16.0, 16.0, 16.0]),
+                        tint: 0xFFFFFF80,
+                        rotate: -0.5,
+                        flip_x: true,
+                    },
+                    crate::canvas::CanvasOp::Text {
+                        x: 160.0,
+                        y: 4.0,
+                        size: 12.0,
+                        color: 0xFFFFFFFF,
+                        text: "score 12".into(),
+                        align: crate::canvas::TextAlign::Center,
+                    },
+                ],
+                sounds: vec![
+                    crate::canvas::SoundOp::Play {
+                        clip: 7,
+                        voice: 3,
+                        gain: 0.8,
+                        pan: -1.0,
+                        looped: true,
+                    },
+                    crate::canvas::SoundOp::Set {
+                        voice: 3,
+                        gain: 0.2,
+                        pan: 0.5,
+                    },
+                    crate::canvas::SoundOp::Stop { voice: 3 },
+                    crate::canvas::SoundOp::StopAll,
+                ],
+                announce: Some("score 12".into()),
+                description: Some("lane middle".into()),
+                idle: true,
+                leave: false,
+            }),
         ];
         for (i, response) in responses.into_iter().enumerate() {
             round_trip(Message::Reply {

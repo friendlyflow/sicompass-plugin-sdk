@@ -57,6 +57,35 @@ impl Plugin for Echo {
     fn set_current_path(&mut self, p: &str) {
         self.path = p.to_owned();
     }
+    fn canvas_spec(&mut self) -> Option<crate::canvas::CanvasSpec> {
+        Some(crate::canvas::CanvasSpec {
+            size: crate::canvas::CanvasSize::Fit {
+                width: 320.0,
+                height: 180.0,
+            },
+            sprites: Vec::new(),
+            sounds: Vec::new(),
+            smooth: false,
+            description: "an echo".into(),
+        })
+    }
+    fn canvas_frame(&mut self, input: crate::canvas::CanvasInput) -> crate::canvas::CanvasFrame {
+        // Draws how many things happened, and says a space.
+        let mut frame = crate::canvas::CanvasFrame::default();
+        frame.text(0.0, 0.0, 10.0, 0xFFFFFFFF, input.events.len().to_string());
+        if input.events.iter().any(|e| {
+            matches!(
+                e,
+                crate::canvas::CanvasEvent::KeyDown {
+                    key: crate::DashboardKeysym::Char(' '),
+                    ..
+                }
+            )
+        }) {
+            frame.say("space");
+        }
+        frame
+    }
     fn execute_command(&mut self, cmd: &str, _selection: &str) -> bool {
         match cmd {
             // Moves without being told to by a navigation call.
@@ -326,6 +355,37 @@ fn translations_are_cached_until_the_language_changes() {
     app.call(Request::LocaleChanged);
     assert_eq!(fetched(&mut app)[0], FfonElement::new_str("Hello"));
     assert_eq!(asked(&app), 2);
+    app.close();
+}
+
+/// A canvas is asked for once, and then a frame at a time with what happened.
+#[test]
+fn a_canvas_answers_its_spec_and_its_frames() {
+    let _turn = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let mut app = App::start();
+    init(&mut app, Vec::new());
+    let Response::CanvasSpec(Some(spec)) = app.call(Request::CanvasSpec).0 else {
+        panic!("expected a canvas");
+    };
+    assert_eq!(spec.description, "an echo");
+    let input = crate::canvas::CanvasInput {
+        events: vec![
+            crate::canvas::CanvasEvent::KeyDown {
+                key: crate::DashboardKeysym::Char(' '),
+                ctrl: false,
+                shift: false,
+                alt: false,
+                repeat: false,
+            },
+            crate::canvas::CanvasEvent::KeyUp(crate::DashboardKeysym::Char(' ')),
+        ],
+        ..Default::default()
+    };
+    let Response::CanvasFrame(frame) = app.call(Request::CanvasFrame(input)).0 else {
+        panic!("expected a frame");
+    };
+    assert!(matches!(&frame.ops[0], crate::canvas::CanvasOp::Text { text, .. } if text == "2"));
+    assert_eq!(frame.announce.as_deref(), Some("space"));
     app.close();
 }
 

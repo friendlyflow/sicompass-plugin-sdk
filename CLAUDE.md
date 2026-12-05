@@ -26,6 +26,8 @@ definition of the plugin protocol. It holds four crates:
   data. Test it with `cargo test` in its folder. Its `tests/live_server.rs`
   runs by hand against `../server`.
 - `examples/hello-plugin`: the smallest useful plugin, its own workspace root.
+- `examples/canvas-plugin`: the smallest game, a ball on a canvas with a sound,
+  its own workspace root.
 - `tools/sicompass-plugin`: the release tool (keygen, pack, sign, verify), its
   own workspace root. It uses the SDK's `package` feature and `plugin_abi`, the
   same code the Store runs, so a release that verifies here installs there.
@@ -100,8 +102,9 @@ instead, or split into separate sentences.
   `tests/fixtures/stdio_plugin.rs`).
 - `cargo check --no-default-features --features plugin`: the plugin half must
   not pull in the app's dependencies.
-- `cargo test` in `tools/sicompass-plugin`, `sicompass-sync` and
-  `examples/hello-plugin`, each its own workspace root.
+- `cargo test` in `tools/sicompass-plugin`, `sicompass-sync`,
+  `examples/hello-plugin` and `examples/canvas-plugin`, each its own workspace
+  root.
 - A change the app sees is also checked from `../sicompass` with
   `--config 'patch.crates-io.sicompass-sdk.path="../sicompass-plugin-sdk"'`,
   never by committing a `[patch]`.
