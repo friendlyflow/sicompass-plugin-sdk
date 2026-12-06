@@ -20,6 +20,9 @@ pub mod assets;
 pub mod canvas;
 pub mod dashboard;
 pub mod ffon;
+// `.ff` files: sicompass's own tree format, a Merkle tree of nodes.
+#[cfg(feature = "ff")]
+pub mod ff;
 // The multiline text field model behind `<input>`, shared by the app's Insert
 // mode and any surface that edits text itself.
 pub mod input;
@@ -88,7 +91,7 @@ pub mod url_fetcher;
 pub use dashboard::{
     CellAttrs, DashboardCell, DashboardCursor, DashboardFrame, DashboardKey, DashboardKeysym,
     DashboardKind, DashboardMouse, DashboardMouseButton, DashboardMouseKind, DashboardPalette,
-    DashboardRequest, DashboardSelection,
+    DashboardRequest, DashboardRule, DashboardSelection, RuleAxis,
 };
 pub use ffon::{FfonElement, FfonObject, IdArray};
 pub use placeholders::{

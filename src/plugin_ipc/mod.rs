@@ -170,6 +170,10 @@ pub enum Request {
     /// other calls before the answer comes, which the plugin answers in order.
     /// Since protocol 1.6.
     CanvasFrame(crate::canvas::CanvasInput),
+    /// The lines to draw along the cell edges of the frame just rendered, as
+    /// [`Response::Rules`]. Sent right after [`Request::DashboardRender`].
+    /// Since protocol 1.7.
+    DashboardRules,
 }
 
 /// What a plugin is told when it starts.
@@ -226,6 +230,8 @@ pub enum Response {
     CanvasSpec(Option<crate::canvas::CanvasSpec>),
     /// Answers [`Request::CanvasFrame`]. Since protocol 1.6.
     CanvasFrame(crate::canvas::CanvasFrame),
+    /// Answers [`Request::DashboardRules`]. Since protocol 1.7.
+    Rules(Vec<Rule>),
 }
 
 /// What a plugin asks the app.
@@ -518,6 +524,7 @@ mod tests {
                 alt: true,
             }),
             Request::CanvasSpec,
+            Request::DashboardRules,
             Request::CanvasFrame(crate::canvas::CanvasInput {
                 width: 320.0,
                 height: 180.0,
@@ -651,6 +658,22 @@ mod tests {
                 smooth: true,
                 description: "meteors".into(),
             })),
+            Response::Rules(vec![
+                Rule {
+                    axis: RuleAxis::Horizontal,
+                    at: 3,
+                    from: 0,
+                    to: u16::MAX,
+                    color: 0x2D4A28FF,
+                },
+                Rule {
+                    axis: RuleAxis::Vertical,
+                    at: 0,
+                    from: 1,
+                    to: 2,
+                    color: 1,
+                },
+            ]),
             Response::CanvasFrame(crate::canvas::CanvasFrame {
                 ops: vec![
                     crate::canvas::CanvasOp::Clear(0x000000FF),

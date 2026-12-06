@@ -53,7 +53,10 @@ ipc = ["dep:postcard"]
 # Writing a plugin (src/plugin): the `Plugin` trait, and the
 # runtime that serves it to the app over stdin and stdout. A plugin depends on
 # the SDK with `default-features = false, features = ["plugin"]`.
-plugin = ["ipc", "dep:libc", "dep:windows-sys"]
+plugin = ["ipc", "ff", "dep:libc", "dep:windows-sys"]
+# `.ff` files, sicompass's own tree format (src/ff.rs): read and written by
+# plugins (the text editor, the spreadsheet), so it comes with `plugin`.
+ff = ["dep:sha2"]
 
 [dependencies]
 # Always available: the full FFON data model, including the HTML -> FFON

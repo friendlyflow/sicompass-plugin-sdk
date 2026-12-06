@@ -108,6 +108,37 @@ pub enum DashboardCursor {
     Bar,
 }
 
+/// Which way a [`DashboardRule`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleAxis {
+    /// Along the top edge of row `at`, from column `from` to column `to`.
+    Horizontal,
+    /// Along the left edge of column `at`, from row `from` to row `to`.
+    Vertical,
+}
+
+/// A thin line the app draws along cell edges, over the cells' backgrounds and
+/// under their text: a table's borders, say.
+///
+/// A box-drawing glyph cannot do this. It takes a whole cell, so a line
+/// between two rows costs a row of its own, which puts half a line of air
+/// above and below every row of text, and its stroke is the font's, thicker
+/// than the app's own separators. A rule sits on the edge between two cells
+/// and is as thin as the line under the app's header.
+///
+/// `at` is an edge, so it may equal `rows` (the bottom edge of the last row)
+/// or `cols` (the right edge of the last column). `to` is exclusive: a
+/// horizontal rule from 0 to 3 spans the first three columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DashboardRule {
+    pub axis: RuleAxis,
+    pub at: u16,
+    pub from: u16,
+    pub to: u16,
+    /// Packed `0xRRGGBBAA`.
+    pub color: u32,
+}
+
 /// A snapshot of the provider's terminal grid for one frame.
 ///
 /// `cells` is row-major with length `cols * rows`. `cursor` is `(col, row)`

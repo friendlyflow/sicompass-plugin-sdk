@@ -88,6 +88,54 @@ pub enum CursorStyle {
     Bar,
 }
 
+/// Which way a [`Rule`] runs. See [`crate::RuleAxis`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RuleAxis {
+    Horizontal,
+    Vertical,
+}
+
+/// A thin line along cell edges, drawn by the host over the backgrounds and
+/// under the text. See [`crate::DashboardRule`]. Since protocol 1.7.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rule {
+    pub axis: RuleAxis,
+    pub at: u16,
+    pub from: u16,
+    pub to: u16,
+    pub color: u32,
+}
+
+impl From<crate::DashboardRule> for Rule {
+    fn from(r: crate::DashboardRule) -> Self {
+        Rule {
+            axis: match r.axis {
+                crate::RuleAxis::Horizontal => RuleAxis::Horizontal,
+                crate::RuleAxis::Vertical => RuleAxis::Vertical,
+            },
+            at: r.at,
+            from: r.from,
+            to: r.to,
+            color: r.color,
+        }
+    }
+}
+
+impl From<Rule> for crate::DashboardRule {
+    fn from(r: Rule) -> Self {
+        crate::DashboardRule {
+            axis: match r.axis {
+                RuleAxis::Horizontal => crate::RuleAxis::Horizontal,
+                RuleAxis::Vertical => crate::RuleAxis::Vertical,
+            },
+            at: r.at,
+            from: r.from,
+            to: r.to,
+            color: r.color,
+        }
+    }
+}
+
 /// A snapshot of the provider's cell grid for one frame. `cells` is row-major
 /// with length `cols * rows`; the host rejects a frame that disagrees.
 /// `cursor` is `(col, row)`, 0-indexed; absent hides the cursor.

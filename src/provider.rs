@@ -554,6 +554,13 @@ pub trait Provider: Send + 'static {
         DashboardFrame::empty(cols, rows)
     }
 
+    /// The lines to draw along the cell edges of the frame
+    /// [`Provider::dashboard_render`] just returned. Asked right after it, every
+    /// frame. Default: none. See [`crate::DashboardRule`].
+    fn dashboard_rules(&mut self) -> Vec<crate::DashboardRule> {
+        Vec::new()
+    }
+
     /// Forward a non-printable / modified key event to the provider while
     /// it owns the interactive dashboard. Return `true` if the event was
     /// consumed and the app should request a redraw.

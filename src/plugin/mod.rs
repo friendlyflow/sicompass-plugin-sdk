@@ -45,8 +45,8 @@ mod types_reexport {
     pub use crate::plugin_ipc::{
         Application, Cell, CellAttrs, Completions, CursorStyle, DashboardKind, DashboardRequest,
         Descriptor, Ffon, Frame, Key, Keysym, ListItem, Mouse, MouseButton, MouseKind,
-        NavigationRequest, OauthReply, Palette, PollResult, ProviderOp, SearchResult, Selection,
-        TierStanding, TierStatus,
+        NavigationRequest, OauthReply, Palette, PollResult, ProviderOp, Rule, RuleAxis,
+        SearchResult, Selection, TierStanding, TierStatus,
     };
 }
 pub use types_reexport::*;
@@ -437,6 +437,15 @@ pub trait Plugin: Sized + 'static {
     /// yours, so keep it cheap.
     fn dashboard_render(&mut self, cols: u16, rows: u16) -> Frame {
         blank_frame(cols, rows)
+    }
+
+    /// The lines to draw along the cell edges of the frame
+    /// [`Plugin::dashboard_render`] just returned, asked right after it: a
+    /// table's borders, thinner than a box-drawing glyph and taking no cell of
+    /// their own. Default: none. An app older than protocol 1.7 never asks and
+    /// draws the frame without them. See [`crate::DashboardRule`].
+    fn dashboard_rules(&mut self) -> Vec<Rule> {
+        Vec::new()
     }
 
     fn dashboard_key(&mut self, _key: Key) -> bool {
