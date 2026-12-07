@@ -231,6 +231,25 @@ pub trait Provider: Send + 'static {
         Completions::default()
     }
 
+    /// What can be done with the field being edited, asked each time Ctrl+:
+    /// opens its list in Insert mode: making the highlighted text bold, putting
+    /// in a picture at the caret. Listed first. Picking one calls
+    /// [`Provider::apply_field_action`] with its `data`.
+    fn field_actions(&mut self, _field: &crate::input::FieldContext) -> Vec<ListItem> {
+        Vec::new()
+    }
+
+    /// Do the field action `data` (from [`Provider::field_actions`]) to the
+    /// field: the new text, caret and selection, which stay in Insert mode,
+    /// unsaved. `None` leaves the field as it was.
+    fn apply_field_action(
+        &mut self,
+        _data: &str,
+        _field: &crate::input::FieldContext,
+    ) -> Option<crate::input::Edited> {
+        None
+    }
+
     /// Display label for a command ID. The strings returned by `commands()`
     /// are stable identifiers (matched on in `handle_command` /
     /// `execute_command`); this method returns the localized text shown to

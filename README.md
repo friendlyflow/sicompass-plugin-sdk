@@ -36,7 +36,8 @@ installs it.
 host-side crate the app uses. With `default-features = false` it is the
 portable data model: FFON, tags, timeline records, dashboard types. Add the
 `plugin` feature for the `Plugin` trait and the runtime that serves it to
-Sicompass.
+Sicompass. Add `system-fonts` to find the computer's fonts by family name
+(`sicompass_sdk::fonts`), the lookup the app draws a canvas's `StyledText` with.
 
 ## What's in here
 
@@ -46,6 +47,10 @@ Sicompass.
 - Platform helpers (trash, XDG / registry config locations)
 - `plugin_ipc`: the protocol between Sicompass and a plugin process
 - `plugin`: the `Plugin` trait, `main!`, and the plugin's side of the protocol
+  (now 1.8, which adds Ctrl+: actions on a field's selection and `StyledText`
+  on a canvas)
+- `fonts` (feature `system-fonts`): installed fonts by family name, with fonts
+  of the same widths standing in, on Linux, macOS and Windows
 - `package` and `tools/sicompass-plugin`: signed releases, one archive per platform
 
 ## Writing a plugin

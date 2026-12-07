@@ -519,6 +519,10 @@ fn dispatch<T: Plugin>(p: &mut T, search: &mut Option<SearchJob>, request: Reque
         Request::CanvasSpec => R::CanvasSpec(p.canvas_spec()),
         Request::CanvasFrame(input) => R::CanvasFrame(p.canvas_frame(input)),
         Request::DashboardRules => R::Rules(p.dashboard_rules()),
+        Request::FieldActions(field) => R::ListItems(p.field_actions(&field)),
+        Request::ApplyFieldAction { data, field } => {
+            R::FieldEdit(p.apply_field_action(&data, &field))
+        }
     }
 }
 

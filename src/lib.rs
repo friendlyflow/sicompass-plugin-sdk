@@ -26,6 +26,9 @@ pub mod ff;
 // The multiline text field model behind `<input>`, shared by the app's Insert
 // mode and any surface that edits text itself.
 pub mod input;
+// Fonts installed on the computer, by family name, for a canvas's styled text.
+#[cfg(feature = "system-fonts")]
+pub mod fonts;
 pub mod placeholders;
 // The plugin ABI as data, and `plugin.json`: portable, because the app's host,
 // the `sicompass-plugin` tool and the Store all have to agree on them exactly.

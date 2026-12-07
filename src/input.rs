@@ -289,12 +289,58 @@ fn floor_boundary(text: &str, pos: usize) -> usize {
 /// What Tab puts in: four spaces, never a `\t`.
 pub const INDENT: &str = "    ";
 
-/// The text, caret and selection anchor after an [`indent`] or [`unindent`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The text, caret and selection anchor after an [`indent`] or [`unindent`], or
+/// after a provider's field action ([`crate::Provider::apply_field_action`]).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Edited {
     pub text: String,
     pub caret: usize,
     pub anchor: Option<usize>,
+}
+
+/// A field being edited in Insert mode, as a provider is shown it when Ctrl+:
+/// opens the field's list ([`crate::Provider::field_actions`]): its text, the
+/// caret and the other end of the selection, as byte offsets. Since protocol
+/// 1.8.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct FieldContext {
+    pub text: String,
+    pub caret: usize,
+    pub anchor: Option<usize>,
+    /// The row the field is in, as the provider sent it (an `<input>` with what
+    /// is around it), so a provider with several kinds of field knows which
+    /// this is.
+    pub row: String,
+}
+
+impl FieldContext {
+    /// The highlighted text's byte range, start before end, or `None` when
+    /// nothing is highlighted. A range that is not on character boundaries or
+    /// runs past the text is `None` too, so a provider can slice with it.
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        let anchor = self.anchor?;
+        let (from, to) = (anchor.min(self.caret), anchor.max(self.caret));
+        (from < to
+            && to <= self.text.len()
+            && self.text.is_char_boundary(from)
+            && self.text.is_char_boundary(to))
+        .then_some((from, to))
+    }
+
+    /// The highlighted text, or `""`.
+    pub fn selected(&self) -> &str {
+        self.selection()
+            .map_or("", |(from, to)| &self.text[from..to])
+    }
+
+    /// The caret, kept inside the text and on a character boundary.
+    pub fn caret(&self) -> usize {
+        let mut caret = self.caret.min(self.text.len());
+        while !self.text.is_char_boundary(caret) {
+            caret -= 1;
+        }
+        caret
+    }
 }
 
 /// Byte offset where the line holding `pos` starts (after the `\n` before it).
@@ -927,5 +973,24 @@ mod tests {
         s.word_right(true);
         s.delete_word_back();
         assert_eq!((s.text.as_str(), s.caret), (" ", 0));
+    }
+
+    #[test]
+    fn a_field_context_gives_its_selection_in_order_and_only_on_boundaries() {
+        let field = |caret, anchor| FieldContext {
+            text: "één twee".into(),
+            caret,
+            anchor,
+            row: String::new(),
+        };
+        assert_eq!(field(0, None).selection(), None);
+        assert_eq!(field(3, Some(3)).selection(), None);
+        assert_eq!(field(5, Some(0)).selection(), Some((0, 5)));
+        assert_eq!(field(0, Some(5)).selected(), "één");
+        // Inside the two bytes of `é`, and past the end.
+        assert_eq!(field(1, Some(5)).selection(), None);
+        assert_eq!(field(0, Some(99)).selection(), None);
+        assert_eq!(field(1, None).caret(), 0);
+        assert_eq!(field(99, None).caret(), 10);
     }
 }

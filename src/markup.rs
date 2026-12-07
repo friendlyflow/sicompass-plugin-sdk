@@ -18,7 +18,7 @@ use crate::tags::{self, Target, TargetCounts, TargetKind};
 
 /// The tags this module recognises.
 pub const TAGS: &[&str] = &[
-    "div", "p", "h1", "h2", "h3", "header", "span", "b", "img", "a", "video",
+    "div", "p", "h1", "h2", "h3", "header", "span", "b", "i", "u", "img", "a", "video",
 ];
 
 /// A tag and what is inside it.
@@ -351,6 +351,26 @@ fn lower(nodes: &[Node], out: &mut String, names: &mut Names, video_as_image: bo
     }
 }
 
+/// What a field holding markup is edited as in Insert mode: its text, every tag
+/// left out, so no one meets a `<b>` while typing. A picture or a video takes no
+/// room in it. Escapes and annotations such as `<src=N>` are undone, as
+/// [`tags::strip_display`] does. A provider that keeps markup in a field is told
+/// the edited field in this form, and puts its markup back round it itself.
+pub fn field_text(text: &str) -> String {
+    fn walk(nodes: &[Node], out: &mut String) {
+        for node in nodes {
+            match node {
+                Node::Text(text) => out.push_str(text),
+                Node::Element(e) if matches!(e.tag, "img" | "video") => {}
+                Node::Element(e) => walk(&e.children, out),
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(&parse(text), &mut out);
+    tags::strip_display(&out)
+}
+
 /// `text` without the tags of this module, which is what the rest of the app reads.
 pub fn plain(text: &str) -> String {
     plain_nodes(&parse(text))
@@ -441,6 +461,16 @@ pub fn whole_row_element(nodes: &[Node]) -> Option<&Element> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_is_edited_as_its_text_with_no_tags() {
+        let field = r#"<src=8>one <b>two</b> <span class="red"><a href="x">three</a></span>"#;
+        assert_eq!(field_text(field), "one two three");
+        // A picture takes no room, and an escaped bracket is a bracket.
+        assert_eq!(field_text(r#"a<img src="p.png" alt="cat">b"#), "ab");
+        assert_eq!(field_text(r"1 \< 2 <i>x</i>"), "1 < 2 x");
+        assert_eq!(field_text("plain"), "plain");
+    }
 
     fn element(tag: &'static str, classes: &[&str], children: Vec<Node>) -> Node {
         Node::Element(Element {
@@ -862,5 +892,21 @@ mod tests {
         assert!(whole_row_element(&parse("a <b>x</b>")).is_none());
         assert!(whole_row_element(&parse("<b>x</b><b>y</b>")).is_none());
         assert!(whole_row_element(&parse("plain")).is_none());
+    }
+
+    #[test]
+    fn italic_and_underline_are_tags_and_img_is_still_img() {
+        assert_eq!(
+            parse("<i>a</i><u>b</u>"),
+            [
+                element("i", &[], vec![text("a")]),
+                element("u", &[], vec![text("b")]),
+            ]
+        );
+        assert_eq!(plain("<i>a</i> <u>b</u>"), "a b");
+        let Node::Element(img) = &parse(r#"<img src="x.png">"#)[0] else {
+            panic!("an img");
+        };
+        assert_eq!(img.tag, "img");
     }
 }

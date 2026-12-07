@@ -174,6 +174,16 @@ pub enum Request {
     /// [`Response::Rules`]. Sent right after [`Request::DashboardRender`].
     /// Since protocol 1.7.
     DashboardRules,
+    /// What can be done with the field being edited, as
+    /// [`Response::ListItems`]. Asked each time Ctrl+: opens a field's list.
+    /// Since protocol 1.8.
+    FieldActions(crate::input::FieldContext),
+    /// Do a field action to the field, as [`Response::FieldEdit`]. Since
+    /// protocol 1.8.
+    ApplyFieldAction {
+        data: String,
+        field: crate::input::FieldContext,
+    },
 }
 
 /// What a plugin is told when it starts.
@@ -232,6 +242,8 @@ pub enum Response {
     CanvasFrame(crate::canvas::CanvasFrame),
     /// Answers [`Request::DashboardRules`]. Since protocol 1.7.
     Rules(Vec<Rule>),
+    /// Answers [`Request::ApplyFieldAction`]. Since protocol 1.8.
+    FieldEdit(Option<crate::input::Edited>),
 }
 
 /// What a plugin asks the app.
@@ -525,6 +537,16 @@ mod tests {
             }),
             Request::CanvasSpec,
             Request::DashboardRules,
+            Request::FieldActions(crate::input::FieldContext {
+                text: "a <b>b</b>".into(),
+                caret: 2,
+                anchor: Some(usize::MAX),
+                row: "<p><input><src=3>a <b>b</b></input></p>".into(),
+            }),
+            Request::ApplyFieldAction {
+                data: "bold".into(),
+                field: crate::input::FieldContext::default(),
+            },
             Request::CanvasFrame(crate::canvas::CanvasInput {
                 width: 320.0,
                 height: 180.0,
@@ -628,6 +650,12 @@ mod tests {
             }),
             Response::Completions(Completions::default()),
             Response::CanvasSpec(None),
+            Response::FieldEdit(None),
+            Response::FieldEdit(Some(crate::input::Edited {
+                text: "<b>x</b>".into(),
+                caret: 4,
+                anchor: Some(3),
+            })),
             Response::CanvasSpec(Some(crate::canvas::CanvasSpec {
                 size: crate::canvas::CanvasSize::Fit {
                     width: 320.0,
@@ -712,6 +740,18 @@ mod tests {
                         color: 0xFFFFFFFF,
                         text: "score 12".into(),
                         align: crate::canvas::TextAlign::Center,
+                    },
+                    crate::canvas::CanvasOp::StyledText {
+                        x: 25.0,
+                        y: 31.5,
+                        size: 3.9,
+                        color: 0x000000FF,
+                        text: "Één regel".into(),
+                        align: crate::canvas::TextAlign::Right,
+                        font: "Liberation Serif".into(),
+                        bold: true,
+                        italic: false,
+                        underline: true,
                     },
                 ],
                 sounds: vec![

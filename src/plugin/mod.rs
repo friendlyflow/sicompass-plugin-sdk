@@ -339,6 +339,27 @@ pub trait Plugin: Sized + 'static {
         Completions::default()
     }
 
+    /// What can be done with the field being edited, in any of your levels,
+    /// asked each time Ctrl+: opens its list in Insert mode: making the
+    /// highlighted text bold, putting in a picture at the caret. `field` is its
+    /// text, caret and selection ([`crate::input::FieldContext::selected`]).
+    /// Listed first. Picking one calls [`Plugin::apply_field_action`] with its
+    /// `data`. Since protocol 1.8.
+    fn field_actions(&mut self, _field: &crate::input::FieldContext) -> Vec<ListItem> {
+        Vec::new()
+    }
+
+    /// Do the field action `data` to the field: the new text, caret and
+    /// selection. The field stays in Insert mode, unsaved, and the user saves
+    /// it as always. `None` leaves it as it was. Since protocol 1.8.
+    fn apply_field_action(
+        &mut self,
+        _data: &str,
+        _field: &crate::input::FieldContext,
+    ) -> Option<crate::input::Edited> {
+        None
+    }
+
     /// The app asks for `url` rendered, for a link another program shows.
     /// Only for a plugin whose `plugin.json` says `"rendersPages": true`.
     /// Start the work and return `true`, then hand the page over with

@@ -57,6 +57,10 @@ plugin = ["ipc", "ff", "dep:libc", "dep:windows-sys"]
 # `.ff` files, sicompass's own tree format (src/ff.rs): read and written by
 # plugins (the text editor, the spreadsheet), so it comes with `plugin`.
 ff = ["dep:sha2"]
+# Fonts installed on the computer, by family name (src/fonts.rs): the app draws a
+# canvas's `StyledText` with them, and a plugin that lays text out for one (the
+# word processor) measures with the same lookup. A plugin asks for it itself.
+system-fonts = ["dep:fontdb", "dep:ttf-parser"]
 
 [dependencies]
 # Always available: the full FFON data model, including the HTML -> FFON
@@ -84,6 +88,11 @@ sha2 = { version = "0.11", optional = true }
 ed25519-dalek = { version = "3", optional = true }
 base64 = { version = "0.23", optional = true }
 getrandom = { version = "0.3", optional = true }
+
+# `system-fonts`. `fontconfig` reads fontconfig's configuration on Linux, which is
+# where NixOS's fonts are named. Pure Rust everywhere.
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap", "fontconfig"], optional = true }
+ttf-parser = { version = "0.25", optional = true }
 
 # `ipc`: the framing of the app's wire to a plugin process.
 postcard = { version = "1.1", default-features = false, features = ["use-std"], optional = true }

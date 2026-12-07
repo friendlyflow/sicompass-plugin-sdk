@@ -214,6 +214,39 @@ pub enum CanvasOp {
         text: String,
         align: TextAlign,
     },
+    /// One line of text in a font of the computer's, for a page laid out to the
+    /// letter. Since protocol 1.8.
+    ///
+    /// Unlike [`CanvasOp::Text`], `y` is the **baseline** and `size` is the **em**,
+    /// as in a PDF, so a provider measuring with [`crate::fonts`] (feature
+    /// `system-fonts`) places it exactly: the app finds `font` with the same
+    /// [`crate::fonts::face`] and advances by the font's own widths. An empty `font`,
+    /// or one not installed with no stand-in, is the app's DejaVu Sans Mono, every
+    /// glyph [`crate::fonts::APP_FONT_ADVANCE`] of an em wide, as is a character the
+    /// font lacks. `italic` with no italic face draws upright. `underline` draws the
+    /// font's underline under the whole line.
+    StyledText {
+        x: f32,
+        y: f32,
+        size: f32,
+        color: u32,
+        text: String,
+        align: TextAlign,
+        font: String,
+        bold: bool,
+        italic: bool,
+        underline: bool,
+    },
+}
+
+/// How [`CanvasFrame::styled_text`] draws a line: its font family (empty for the
+/// app's) and style.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TextStyle {
+    pub font: String,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
 }
 
 /// Where a line of text is put against its `x`.
@@ -353,6 +386,32 @@ impl CanvasFrame {
             color,
             text: text.into(),
             align: TextAlign::Left,
+        });
+        self
+    }
+
+    /// One line of `text` with its baseline at `y`, `size` the em, in `style`. See
+    /// [`CanvasOp::StyledText`].
+    pub fn styled_text(
+        &mut self,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: u32,
+        text: impl Into<String>,
+        style: &TextStyle,
+    ) -> &mut Self {
+        self.ops.push(CanvasOp::StyledText {
+            x,
+            y,
+            size,
+            color,
+            text: text.into(),
+            align: TextAlign::Left,
+            font: style.font.clone(),
+            bold: style.bold,
+            italic: style.italic,
+            underline: style.underline,
         });
         self
     }
