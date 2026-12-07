@@ -326,13 +326,15 @@ pub trait Plugin: Sized + 'static {
         false
     }
 
-    /// What the user can pick from while writing a line for your prompt, asked
-    /// once each time `:` opens second command mode. Only asked while
-    /// `commands()` lists [`COMPOSE_COMMAND`]: list it while the level the
-    /// user is in ends in your prompt, an `<input>`. `words` are completed at
-    /// the caret (programs, skills), `lines` replace the whole line (what was
-    /// run or sent before). The app filters them as the user types, words
-    /// first. Enter puts the line in the prompt through `set_input_value`.
+    /// What the user can pick from while writing a line, asked once each time
+    /// `:` opens second command mode (while `commands()` lists
+    /// [`COMPOSE_COMMAND`], so list it while the level the user is in ends in
+    /// your prompt, an `<input>`), and each time Ctrl+: opens the list of a
+    /// field being edited, in any of your levels. `words` are completed at the
+    /// caret (programs, skills), `lines` replace the whole line (what was run
+    /// or sent before). The app filters them as the user types, words first.
+    /// Enter puts the line in the prompt through `set_input_value`, or in the
+    /// field being edited.
     fn completions(&mut self) -> Completions {
         Completions::default()
     }

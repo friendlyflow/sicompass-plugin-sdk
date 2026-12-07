@@ -286,6 +286,143 @@ fn floor_boundary(text: &str, pos: usize) -> usize {
     pos
 }
 
+/// What Tab puts in: four spaces, never a `\t`.
+pub const INDENT: &str = "    ";
+
+/// The text, caret and selection anchor after an [`indent`] or [`unindent`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edited {
+    pub text: String,
+    pub caret: usize,
+    pub anchor: Option<usize>,
+}
+
+/// Byte offset where the line holding `pos` starts (after the `\n` before it).
+fn hard_line_start(text: &str, pos: usize) -> usize {
+    text[..pos].rfind('\n').map_or(0, |i| i + 1)
+}
+
+/// The starts of the lines a selection touches, or the caret's line without one.
+/// A selection ending right at the start of a line does not touch that line, as
+/// in every editor: selecting two whole lines leaves the caret on the third.
+fn touched_line_starts(text: &str, caret: usize, anchor: Option<usize>) -> Vec<usize> {
+    let (from, to) = match anchor {
+        Some(a) if a != caret => (a.min(caret), a.max(caret)),
+        _ => (caret, caret),
+    };
+    let mut starts = vec![hard_line_start(text, from)];
+    for (i, b) in text[from..to].bytes().enumerate() {
+        let next = from + i + 1;
+        if b == b'\n' && (next < to || from == to) {
+            starts.push(next);
+        }
+    }
+    starts
+}
+
+/// Tab. No selection, or one inside a line: four spaces in place of the
+/// selection. A selection over more than one line: four spaces before each line
+/// it touches, and the selection stays over those lines, so a second Tab indents
+/// them again.
+pub fn indent(text: &str, caret: usize, anchor: Option<usize>) -> Edited {
+    let selection = anchor
+        .filter(|&a| a != caret)
+        .map(|a| (a.min(caret), a.max(caret)));
+    match selection {
+        Some((s, e)) if text[s..e].contains('\n') => {
+            let starts = touched_line_starts(text, caret, anchor);
+            let mut out = String::with_capacity(text.len() + starts.len() * INDENT.len());
+            let mut last = 0;
+            for &q in &starts {
+                out.push_str(&text[last..q]);
+                out.push_str(INDENT);
+                last = q;
+            }
+            out.push_str(&text[last..]);
+            // A position moves with every indent put in before it. The start of
+            // the selection, on a line start, stays put, so the new indent is
+            // selected too.
+            let shift = |p: usize| p + INDENT.len() * starts.iter().filter(|&&q| q < p).count();
+            Edited {
+                text: out,
+                caret: shift(caret),
+                anchor: anchor.map(shift),
+            }
+        }
+        _ => {
+            let (s, e) = selection.unwrap_or((caret, caret));
+            let mut out = String::with_capacity(text.len() + INDENT.len());
+            out.push_str(&text[..s]);
+            out.push_str(INDENT);
+            out.push_str(&text[e..]);
+            Edited {
+                text: out,
+                caret: s + INDENT.len(),
+                anchor: None,
+            }
+        }
+    }
+}
+
+/// Shift+Tab: up to four leading spaces, or one leading `\t`, off the caret's
+/// line, or off every line the selection touches. `None` when no line had any.
+pub fn unindent(text: &str, caret: usize, anchor: Option<usize>) -> Option<Edited> {
+    let cuts: Vec<(usize, usize)> = touched_line_starts(text, caret, anchor)
+        .into_iter()
+        .filter_map(|q| {
+            let rest = &text[q..];
+            let k = if rest.starts_with('\t') {
+                1
+            } else {
+                rest.bytes()
+                    .take(INDENT.len())
+                    .take_while(|&b| b == b' ')
+                    .count()
+            };
+            (k > 0).then_some((q, k))
+        })
+        .collect();
+    if cuts.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for &(q, k) in &cuts {
+        out.push_str(&text[last..q]);
+        last = q + k;
+    }
+    out.push_str(&text[last..]);
+    // A position inside a cut lands where the cut was.
+    let shift = |p: usize| {
+        p - cuts
+            .iter()
+            .map(|&(q, k)| p.saturating_sub(q).min(k))
+            .sum::<usize>()
+    };
+    Some(Edited {
+        text: out,
+        caret: shift(caret),
+        anchor: anchor.map(shift),
+    })
+}
+
+/// Where Backspace with no selection deletes from. In the spaces that start a
+/// line, back to the previous multiple of four, so it takes back a Tab in one
+/// press. Anywhere else, the one character before the caret. `caret` itself
+/// at the start of the text.
+pub fn backspace_from(text: &str, caret: usize) -> usize {
+    let start = hard_line_start(text, caret);
+    let lead = &text[start..caret];
+    if !lead.is_empty() && lead.bytes().all(|b| b == b' ') {
+        let n = lead.len() % INDENT.len();
+        return caret - if n == 0 { INDENT.len() } else { n };
+    }
+    text[..caret]
+        .char_indices()
+        .next_back()
+        .map_or(caret, |(i, _)| i)
+}
+
 /// A text field's editable state, for a surface that edits text itself.
 ///
 /// The app keeps these three values as separate fields on its renderer and calls
@@ -344,15 +481,40 @@ impl InputState {
         self.goal_col = None;
     }
 
-    /// Delete the selection, or the character before the caret.
+    /// Delete the selection, or the character before the caret. In the spaces
+    /// that start a line, back to the previous multiple of four (see
+    /// [`backspace_from`]), so one press takes back a Tab.
     pub fn backspace(&mut self) {
         self.goal_col = None;
         if self.delete_selection() {
             return;
         }
-        if let Some((i, _)) = self.text[..self.caret].char_indices().next_back() {
-            self.text.replace_range(i..self.caret, "");
-            self.caret = i;
+        let from = backspace_from(&self.text, self.caret);
+        self.text.replace_range(from..self.caret, "");
+        self.caret = from;
+    }
+
+    fn apply(&mut self, e: Edited) {
+        self.text = e.text;
+        self.caret = e.caret;
+        self.anchor = e.anchor;
+        self.goal_col = None;
+    }
+
+    /// Tab: four spaces, or each selected line indented. See [`indent`].
+    pub fn indent(&mut self) {
+        self.apply(indent(&self.text, self.caret, self.anchor));
+    }
+
+    /// Shift+Tab: the indent off the caret's line or the selected lines. See
+    /// [`unindent`]. False when there was none to take off.
+    pub fn unindent(&mut self) -> bool {
+        match unindent(&self.text, self.caret, self.anchor) {
+            Some(e) => {
+                self.apply(e);
+                true
+            }
+            None => false,
         }
     }
 
@@ -599,6 +761,76 @@ mod tests {
         s.backspace();
         s.delete_forward();
         assert_eq!(s.text, "byworld");
+    }
+
+    #[test]
+    fn indent_puts_four_spaces_in_place_of_the_selection() {
+        let e = indent("ab", 1, None);
+        assert_eq!((e.text.as_str(), e.caret, e.anchor), ("a    b", 5, None));
+        let e = indent("abcd", 1, Some(3));
+        assert_eq!((e.text.as_str(), e.caret, e.anchor), ("a    d", 5, None));
+    }
+
+    #[test]
+    fn indent_over_lines_indents_each_and_keeps_them_selected() {
+        // From inside "one" to inside "two": both lines, the third untouched.
+        let e = indent("one\ntwo\nthree", 1, Some(5));
+        assert_eq!(e.text, "    one\n    two\nthree");
+        assert_eq!((e.anchor, e.caret), (Some(13), 5));
+        // Two whole lines, ending at the start of the third: that one is left.
+        let e = indent("one\ntwo\nthree", 8, Some(0));
+        assert_eq!(e.text, "    one\n    two\nthree");
+        assert_eq!((e.anchor, e.caret), (Some(0), 16));
+        let again = indent(&e.text, e.caret, e.anchor);
+        assert_eq!(again.text, "        one\n        two\nthree");
+    }
+
+    #[test]
+    fn unindent_takes_up_to_four_spaces_or_one_tab() {
+        let e = unindent("      x", 7, None).unwrap();
+        assert_eq!((e.text.as_str(), e.caret), ("  x", 3));
+        let e = unindent("  x", 1, None).unwrap();
+        assert_eq!(
+            (e.text.as_str(), e.caret),
+            ("x", 0),
+            "a caret in the cut lands at the start"
+        );
+        let e = unindent("\t\tx", 3, None).unwrap();
+        assert_eq!((e.text.as_str(), e.caret), ("\tx", 2));
+        assert_eq!(unindent("x\n    y", 0, None), None, "only the caret's line");
+    }
+
+    #[test]
+    fn unindent_over_lines_undoes_indent() {
+        let start = "one\n  two\nthree";
+        let e = indent(start, 1, Some(9));
+        let back = unindent(&e.text, e.caret, e.anchor).unwrap();
+        assert_eq!(back.text, start);
+        assert_eq!((back.anchor, back.caret), (Some(9), 1));
+    }
+
+    #[test]
+    fn backspace_takes_back_a_tab_in_leading_spaces_only() {
+        assert_eq!(backspace_from("    x", 4), 0);
+        assert_eq!(
+            backspace_from("a\n      x", 8),
+            6,
+            "six spaces: back to four"
+        );
+        assert_eq!(backspace_from("a\n        ", 10), 6);
+        assert_eq!(backspace_from("ab    ", 6), 5, "not at a line start: one");
+        assert_eq!(backspace_from("aé", 3), 1);
+        assert_eq!(backspace_from("", 0), 0);
+
+        let mut s = InputState::new("x", false);
+        s.indent();
+        s.indent();
+        assert_eq!((s.text.as_str(), s.caret), ("        x", 8));
+        s.backspace();
+        assert_eq!((s.text.as_str(), s.caret), ("    x", 4));
+        assert!(s.unindent());
+        assert_eq!((s.text.as_str(), s.caret), ("x", 0));
+        assert!(!s.unindent());
     }
 
     #[test]

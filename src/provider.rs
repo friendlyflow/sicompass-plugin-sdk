@@ -223,9 +223,10 @@ pub trait Provider: Send + 'static {
         false
     }
 
-    /// What the user can pick from while writing a line for this provider's
-    /// prompt (second command mode). Asked once as the mode opens, and only
-    /// while `commands()` lists [`crate::plugin_abi::COMPOSE_COMMAND`].
+    /// What the user can pick from while writing a line: for this provider's
+    /// prompt (second command mode, asked once as it opens, while `commands()`
+    /// lists [`crate::plugin_abi::COMPOSE_COMMAND`]), and for any field being
+    /// edited (the list Ctrl+: opens in Insert, asked each time it opens).
     fn completions(&mut self) -> Completions {
         Completions::default()
     }
