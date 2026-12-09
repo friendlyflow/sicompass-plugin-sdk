@@ -875,7 +875,10 @@ mod tests {
             return;
         }
         let apps = get_applications();
-        let textedit = apps.iter().find(|a| a.name == "TextEdit").expect("TextEdit listed");
+        let textedit = apps
+            .iter()
+            .find(|a| a.name == "TextEdit")
+            .expect("TextEdit listed");
         assert!(textedit.exec.ends_with("TextEdit.app"), "{}", textedit.exec);
         assert!(std::path::Path::new(&textedit.exec).is_dir());
     }
