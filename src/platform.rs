@@ -338,13 +338,17 @@ pub fn open_with(program: &str, file_path: &str) -> bool {
     }
     #[cfg(target_os = "macos")]
     {
+        // `open` hands the file to Launch Services and exits at once, so its
+        // status says whether the application could be opened at all.
         Command::new("open")
             .args(["-a", program, file_path])
-            .spawn()
-            .is_ok()
+            .status()
+            .is_ok_and(|s| s.success())
     }
     #[cfg(target_os = "windows")]
     {
+        // `program` is the full path `get_applications` read from App Paths:
+        // `CreateProcess` searches only PATH, never App Paths.
         Command::new(program).arg(file_path).spawn().is_ok()
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
@@ -363,10 +367,13 @@ pub struct Application {
     pub exec: String,
 }
 
-/// List installed applications.
+/// List installed applications. `exec` is what [`open_with`] takes.
 /// - Linux: parses `.desktop` files from XDG application directories.
-/// - macOS: scans `/Applications` and `~/Applications` for `.app` bundles.
-/// - Windows: enumerates `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths`.
+/// - macOS: scans `/Applications`, `~/Applications` and `/System/Applications`
+///   (and one level of folders in each) for `.app` bundles. `exec` is the
+///   bundle's path.
+/// - Windows: enumerates `App Paths` under `HKLM` and `HKCU`. `exec` is the
+///   program's full path, read from the key's default value.
 pub fn get_applications() -> Vec<Application> {
     #[cfg(target_os = "linux")]
     {
@@ -569,11 +576,14 @@ fn get_applications_macos() -> Vec<Application> {
     let mut apps = Vec::new();
     let mut seen_names: HashSet<String> = HashSet::new();
 
+    // The system's own (TextEdit, Preview, and Utilities below it) live in
+    // `/System/Applications` since macOS 10.15.
     let dirs: Vec<PathBuf> = {
         let mut v = vec![PathBuf::from("/Applications")];
         if let Some(h) = home_dir() {
             v.push(h.join("Applications"));
         }
+        v.push(PathBuf::from("/System/Applications"));
         v
     };
 
@@ -591,8 +601,8 @@ fn get_applications_macos() -> Vec<Application> {
                 let display = name_str[..name_str.len() - 4].to_string();
                 if seen_names.insert(display.clone()) {
                     apps.push(Application {
-                        name: display.clone(),
-                        exec: display,
+                        name: display,
+                        exec: entry.path().to_string_lossy().into_owned(),
                     });
                 }
             } else {
@@ -613,8 +623,8 @@ fn get_applications_macos() -> Vec<Application> {
                     let display = sub_str[..sub_str.len() - 4].to_string();
                     if seen_names.insert(display.clone()) {
                         apps.push(Application {
-                            name: display.clone(),
-                            exec: display,
+                            name: display,
+                            exec: sub_entry.path().to_string_lossy().into_owned(),
                         });
                     }
                 }
@@ -633,31 +643,89 @@ fn get_applications_windows() -> Vec<Application> {
     use winreg::RegKey;
     use winreg::enums::*;
 
+    const APP_PATHS: &str = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths";
+
     let mut apps = Vec::new();
     let mut seen_names: HashSet<String> = HashSet::new();
 
-    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let Ok(key) = hklm.open_subkey("SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths")
-    else {
-        return apps;
-    };
-
-    for sub_key_name in key.enum_keys().flatten() {
-        // Display name: strip .exe extension (case-insensitive)
-        let display = if sub_key_name.to_ascii_lowercase().ends_with(".exe") {
-            sub_key_name[..sub_key_name.len() - 4].to_string()
-        } else {
-            sub_key_name.clone()
+    // The user's own installs first, then the machine's.
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let Ok(key) = RegKey::predef(root).open_subkey(APP_PATHS) else {
+            continue;
         };
-
-        if seen_names.insert(display.to_ascii_lowercase()) {
-            apps.push(Application {
-                name: display,
-                exec: sub_key_name,
-            });
+        for sub_key_name in key.enum_keys().flatten() {
+            // The default value is the program's full path. Only the shell
+            // looks programs up in App Paths, `CreateProcess` does not, so an
+            // entry without one could be listed but never started.
+            let Some(exec) = key
+                .open_subkey(&sub_key_name)
+                .and_then(|k| k.get_value::<String, _>(""))
+                .ok()
+                .and_then(|v| app_path_program(&v))
+            else {
+                continue;
+            };
+            // Display name: strip .exe extension (case-insensitive)
+            let display = if sub_key_name.to_ascii_lowercase().ends_with(".exe") {
+                sub_key_name[..sub_key_name.len() - 4].to_string()
+            } else {
+                sub_key_name.clone()
+            };
+            if seen_names.insert(display.to_ascii_lowercase()) {
+                apps.push(Application {
+                    name: display,
+                    exec,
+                });
+            }
         }
     }
     apps
+}
+
+/// The program an App Paths default value names, when it is there: the value
+/// may be quoted and may hold `%VARIABLES%` (a `REG_EXPAND_SZ`).
+#[cfg(any(target_os = "windows", test))]
+fn app_path_program(value: &str) -> Option<String> {
+    let path = expand_env_vars(value.trim().trim_matches('"'), |name| {
+        std::env::var(name).ok()
+    });
+    (!path.is_empty() && std::path::Path::new(&path).is_file()).then_some(path)
+}
+
+/// `%NAME%` replaced by `lookup(NAME)`. A name with no value, and a `%` with
+/// no partner, are kept as written, as Windows itself does.
+#[cfg(any(target_os = "windows", test))]
+fn expand_env_vars(s: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%') {
+            Some(end) => {
+                let name = &after[..end];
+                match (!name.is_empty()).then(|| lookup(name)).flatten() {
+                    Some(value) => {
+                        out.push_str(&value);
+                        rest = &after[end + 1..];
+                    }
+                    None => {
+                        // Keep the first `%`, and look again from the second:
+                        // it may open a real variable.
+                        out.push('%');
+                        out.push_str(name);
+                        rest = &after[end..];
+                    }
+                }
+            }
+            None => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -759,6 +827,58 @@ pub fn resolve_repo_asset(rel: &str) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expand_env_vars_replaces_known_names_and_keeps_the_rest() {
+        let lookup = |name: &str| match name {
+            "ProgramFiles" => Some("C:\\Program Files".to_owned()),
+            "X" => Some("x".to_owned()),
+            _ => None,
+        };
+        assert_eq!(
+            expand_env_vars("%ProgramFiles%\\App\\app.exe", lookup),
+            "C:\\Program Files\\App\\app.exe"
+        );
+        assert_eq!(expand_env_vars("no vars", lookup), "no vars");
+        assert_eq!(expand_env_vars("a%unknown%b", lookup), "a%unknown%b");
+        assert_eq!(expand_env_vars("50%%X%", lookup), "50%x");
+        assert_eq!(expand_env_vars("100%", lookup), "100%");
+        assert_eq!(expand_env_vars("%nope%X%", lookup), "%nopex");
+    }
+
+    /// Only a program that is there is listed: App Paths entries whose file is
+    /// gone could be shown but never started.
+    #[test]
+    fn app_path_program_takes_a_quoted_path_that_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("app.exe");
+        std::fs::write(&exe, "").unwrap();
+        let exe = exe.to_string_lossy().into_owned();
+        assert_eq!(app_path_program(&format!("\"{exe}\"")), Some(exe.clone()));
+        assert_eq!(app_path_program(&exe), Some(exe));
+        let gone = dir.path().join("gone.exe");
+        assert_eq!(app_path_program(&gone.to_string_lossy()), None);
+        assert_eq!(app_path_program(""), None);
+        assert_eq!(
+            app_path_program(&dir.path().to_string_lossy()),
+            None,
+            "a folder is not a program"
+        );
+    }
+
+    /// The system's own applications (TextEdit, Preview) are offered, and each
+    /// is opened by its bundle's path.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_applications_include_the_systems_own() {
+        if !std::path::Path::new("/System/Applications/TextEdit.app").exists() {
+            return;
+        }
+        let apps = get_applications();
+        let textedit = apps.iter().find(|a| a.name == "TextEdit").expect("TextEdit listed");
+        assert!(textedit.exec.ends_with("TextEdit.app"), "{}", textedit.exec);
+        assert!(std::path::Path::new(&textedit.exec).is_dir());
+    }
 
     #[test]
     fn test_home_dir_exists() {
