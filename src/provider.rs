@@ -455,6 +455,52 @@ pub trait Provider: Send + 'static {
     /// The user left the search: stop the walk.
     fn stop_extended_search(&mut self) {}
 
+    // ---- Optional: many rows at once ---------------------------------------
+
+    /// Whether visual mode (`v`) is offered at the current path: the user checks
+    /// rows and does one thing to all of them. Say yes where the rows can be
+    /// edited, deleted, cut, copied and pasted.
+    fn visual_here(&self) -> bool {
+        false
+    }
+
+    /// The calls until [`Provider::visual_end`] are one action on many rows
+    /// (`commit_edit`, `delete_item`, `paste_rows`, `undo`, `redo`), so a provider
+    /// that writes a whole file for each can write once at the end.
+    fn visual_begin(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// The last call of the action was made. An error means none of it was
+    /// written, and the provider is back to what is there.
+    fn visual_end(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Insert whole rows, with what is under them, after the row `after` (as
+    /// `fetch` gave it, empty in an empty list). `rows` may come from another
+    /// program. The provider records the undo.
+    fn paste_rows(&mut self, _after: &str, _rows: &[FfonElement]) -> Result<(), String> {
+        Err(String::new())
+    }
+
+    /// Start copying, moving and deleting files on a thread of the provider's own
+    /// ([`crate::file_job::FileJobRun`]). `false` (the default) when it has no
+    /// file jobs. The app starts one only when the one before is over.
+    fn start_file_job(&mut self, _job: crate::file_job::FileJob) -> bool {
+        false
+    }
+
+    /// How far the job is and what it did since the last call. Called every frame
+    /// or so until it says `ended`.
+    fn take_file_job(&mut self) -> crate::file_job::FileJobProgress {
+        crate::file_job::FileJobProgress::default()
+    }
+
+    /// Stop the job at the next chance. [`Provider::take_file_job`] still says
+    /// what it did.
+    fn stop_file_job(&mut self) {}
+
     // ---- Optional: meta/help -----------------------------------------------
 
     /// True for providers that behave like a text editor: exiting Insert

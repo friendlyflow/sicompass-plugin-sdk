@@ -215,13 +215,13 @@ fn serve_with<T: Plugin>(
         .expect("cannot start the channel thread");
 
     let mut plugin: Option<T> = None;
-    let mut search: Option<SearchJob> = None;
+    let mut jobs = Jobs::default();
     let mut cleaned_up = false;
     let mut reported_path = String::new();
     for (id, request) in incoming {
         let is_cleanup = matches!(request, Request::Cleanup);
         let p = plugin.get_or_insert_with(T::new);
-        let answer = catch_unwind(AssertUnwindSafe(|| dispatch(p, &mut search, request)));
+        let answer = catch_unwind(AssertUnwindSafe(|| dispatch(p, &mut jobs, request)));
         let (response, failed) = match answer {
             Ok(r) => (r, false),
             Err(panic) => (Response::Failed(panic_message(&*panic)), true),
@@ -252,7 +252,9 @@ fn serve_with<T: Plugin>(
         cleaned_up |= is_cleanup;
     }
     // The app is gone, or let the plugin go without saying so: stop what it
-    // started before the process ends.
+    // started before the process ends. A copy that was running takes its
+    // temporary file away.
+    drop(jobs);
     if let Some(mut p) = plugin.take()
         && !cleaned_up
     {
@@ -367,9 +369,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// What runs beside the calls, on threads of its own.
+#[derive(Default)]
+struct Jobs {
+    search: Option<SearchJob>,
+    files: Option<crate::file_job::FileJobRun>,
+    /// The steps of a file job that is still coming in.
+    file_steps: Vec<crate::file_job::FileStep>,
+}
+
 /// Answer one call.
-fn dispatch<T: Plugin>(p: &mut T, search: &mut Option<SearchJob>, request: Request) -> Response {
+fn dispatch<T: Plugin>(p: &mut T, jobs: &mut Jobs, request: Request) -> Response {
     use Response as R;
+    let search = &mut jobs.search;
     match request {
         Request::Init(info) => {
             apply_init(info);
@@ -522,6 +534,34 @@ fn dispatch<T: Plugin>(p: &mut T, search: &mut Option<SearchJob>, request: Reque
         Request::FieldActions(field) => R::ListItems(p.field_actions(&field)),
         Request::ApplyFieldAction { data, field } => {
             R::FieldEdit(p.apply_field_action(&data, &field))
+        }
+        Request::VisualHere => R::Bool(p.visual_here()),
+        Request::VisualBegin => R::Done(p.visual_begin()),
+        Request::VisualEnd => R::Done(p.visual_end()),
+        Request::PasteRows { after, rows } => R::Done(p.paste_rows(&after, &decode(&rows))),
+        Request::StartFileJob { job, last } => {
+            jobs.file_steps.extend(job.steps);
+            if !last {
+                return R::Bool(true);
+            }
+            let steps = std::mem::take(&mut jobs.file_steps);
+            // The app waits for one to end before it starts the next. If one
+            // still runs, it is stopped, and waited for.
+            jobs.files = None;
+            jobs.files = p.file_desk().map(|desk| {
+                crate::file_job::FileJobRun::start(crate::file_job::FileJob { steps }, desk)
+            });
+            R::Bool(jobs.files.is_some())
+        }
+        Request::TakeFileJob => R::FileJob(match &jobs.files {
+            Some(job) => job.take(),
+            None => crate::file_job::FileJobProgress::default(),
+        }),
+        Request::StopFileJob => {
+            if let Some(job) = &jobs.files {
+                job.stop();
+            }
+            R::Unit
         }
     }
 }
@@ -747,6 +787,20 @@ pub mod desktop {
     /// Restore the most recently trashed item from `path`, for an undo.
     pub fn restore(path: &str) -> Result<(), String> {
         done(HostRequest::Restore(path.to_owned()))
+    }
+
+    /// The app's trash as a file job uses it, for
+    /// [`crate::plugin::Plugin::file_desk`].
+    pub struct Trash;
+
+    impl crate::file_job::FileDesk for Trash {
+        fn trash(&self, path: &Path) -> Result<(), String> {
+            trash(&path.to_string_lossy())
+        }
+
+        fn restore(&self, path: &Path) -> Result<(), String> {
+            restore(&path.to_string_lossy())
+        }
     }
 
     /// Sign in through the user's browser, the way a desktop app does OAuth 2

@@ -23,8 +23,11 @@ use crate::plugin_manifest::Permissions;
 /// `Request::DashboardRules` (thin lines along the grid's cell edges), 1.8
 /// `Request::FieldActions` and `Request::ApplyFieldAction` (what Ctrl+: can do
 /// with a field's highlighted text) and `CanvasOp::StyledText` (text in a font
-/// of the computer's, bold, italic, underlined).
-pub const PROTOCOL_VERSION: &str = "1.8";
+/// of the computer's, bold, italic, underlined), 1.9 visual mode
+/// (`Request::VisualHere`, `Request::VisualBegin`, `Request::VisualEnd`,
+/// `Request::PasteRows`) and files in the background
+/// (`Request::StartFileJob`, `Request::TakeFileJob`, `Request::StopFileJob`).
+pub const PROTOCOL_VERSION: &str = "1.9";
 
 /// The `abi` a release of a plugin process names in `release.json`. An app
 /// from before sicompass 0.3 does not know it and refuses the release rather

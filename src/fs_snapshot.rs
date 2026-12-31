@@ -103,6 +103,49 @@ pub fn snapshot_for_delete(full: &Path) -> FsSideEffect {
     }
 }
 
+/// [`snapshot_for_delete`] for one of many: it also counts against `budget`, which
+/// the whole job shares, because a thousand files of 4 MiB each would not fit in
+/// memory. What does not fit falls back to the OS trash.
+///
+/// A link is never read through: its undo would put the file it points to in its
+/// place. It relies on the OS trash too.
+pub fn snapshot_within(full: &Path, budget: &mut u64) -> FsSideEffect {
+    let in_trash = || FsSideEffect::RenameOnly {
+        from: full.to_path_buf(),
+        to: full.to_path_buf(),
+    };
+    let Ok(meta) = std::fs::symlink_metadata(full) else {
+        return FsSideEffect::None;
+    };
+    let allowed = TRASH_SNAPSHOT_LIMIT_BYTES.min(*budget);
+    if meta.is_dir() {
+        let mut left = allowed;
+        match snapshot_dir_capped(full, &mut left) {
+            Some(content_tree) => {
+                *budget -= allowed - left;
+                FsSideEffect::TrashedDir {
+                    original_path: full.to_path_buf(),
+                    content_tree,
+                }
+            }
+            None => in_trash(),
+        }
+    } else if meta.is_file() && meta.len() <= allowed {
+        match std::fs::read(full) {
+            Ok(bytes) if bytes.len() as u64 <= allowed => {
+                *budget -= bytes.len() as u64;
+                FsSideEffect::TrashedFile {
+                    original_path: full.to_path_buf(),
+                    content_snapshot: bytes,
+                }
+            }
+            _ => in_trash(),
+        }
+    } else {
+        in_trash()
+    }
+}
+
 /// Reverse a delete by replaying its [`FsSideEffect`] snapshot.
 /// `os_restore` is asked only when the snapshot was too large to keep
 /// (`RenameOnly`), to pull the item back out of the OS trash.

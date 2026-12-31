@@ -427,6 +427,45 @@ pub trait Plugin: Sized + 'static {
         None
     }
 
+    // ---- Many rows at once -------------------------------------------------
+
+    /// Whether visual mode (`v`) is offered at the current path: the user checks
+    /// rows and does one thing to all of them. Say yes where the rows can be
+    /// edited, deleted, cut, copied and pasted. Since protocol 1.9.
+    fn visual_here(&self) -> bool {
+        false
+    }
+
+    /// The calls until [`Plugin::visual_end`] are one action on many rows
+    /// (`commit_edit`, `delete_item`, `paste_rows`, `undo`, `redo`), so a plugin
+    /// that writes a whole file for each can write once at the end. Since
+    /// protocol 1.9.
+    fn visual_begin(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// The last call of the action was made. An error means none of it was
+    /// written, and the plugin is back to what is there. Since protocol 1.9.
+    fn visual_end(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    /// Insert whole rows, with what is under them, after the row `after` (as
+    /// `fetch` gave it, empty in an empty list), and record the undo. `rows` may
+    /// come from another program. Since protocol 1.9.
+    fn paste_rows(&mut self, _after: &str, _rows: &[FfonElement]) -> Result<(), String> {
+        Err(String::new())
+    }
+
+    /// The system trash, for a plugin whose rows are files: with it, the runtime
+    /// copies, moves and deletes them on a thread of its own
+    /// ([`crate::file_job`]). [`desktop::Trash`] is the app's. `None` (the
+    /// default) and the app calls `delete_item` and `copy_item` instead, and
+    /// waits. Since protocol 1.9.
+    fn file_desk(&self) -> Option<Box<dyn crate::file_job::FileDesk>> {
+        None
+    }
+
     // ---- Subtree refresh ---------------------------------------------------
 
     fn fetch_subtree_children(&mut self) -> Option<Vec<FfonElement>> {

@@ -51,6 +51,8 @@ pub mod tags;
 pub mod timeline;
 // Undoable deletes: the snapshot, which a plugin needs as much as the app.
 pub mod fs_snapshot;
+// Copying, moving and deleting files away from the app's thread.
+pub mod file_job;
 // Absolute symlinks, which the WASI sandbox never follows on its own.
 pub mod fs_links;
 
@@ -97,6 +99,7 @@ pub use dashboard::{
     DashboardRequest, DashboardRule, DashboardSelection, RuleAxis,
 };
 pub use ffon::{FfonElement, FfonObject, IdArray};
+pub use file_job::{FileDone, FileFailed, FileJob, FileJobProgress, FileRefusal, FileStep};
 pub use placeholders::{
     CI_PLACEHOLDER, I_PLACEHOLDER, is_ci_placeholder, is_i_placeholder, new_obj_with_i_placeholder,
     seed_i_placeholders,

@@ -122,6 +122,15 @@ impl Plugin for Echo {
     fn allows_scroll_prefetch(&self) -> bool {
         false
     }
+    fn visual_here(&self) -> bool {
+        self.path == "/rows"
+    }
+    fn paste_rows(&mut self, after: &str, rows: &[FfonElement]) -> Result<(), String> {
+        Err(format!("{} after {after}", rows.len()))
+    }
+    fn file_desk(&self) -> Option<Box<dyn crate::file_job::FileDesk>> {
+        (self.path != "/none").then(|| Box::new(desktop::Trash) as Box<_>)
+    }
     /// Uses a left press only, so a test can tell its answer from the default.
     fn dashboard_mouse(&mut self, mouse: crate::plugin::Mouse) -> bool {
         mouse.kind == crate::plugin::MouseKind::Press
@@ -671,5 +680,72 @@ fn a_call_from_another_thread_gets_its_own_answer() {
         other => panic!("expected the token call, got {other:?}"),
     }
     assert_eq!(asker.join().unwrap().as_deref(), Some("tok"));
+    app.close();
+}
+
+#[test]
+fn visual_mode_and_its_rows_are_the_plugins_answer() {
+    let _turn = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let mut app = App::start();
+    init(&mut app, Vec::new());
+    assert_eq!(app.call(Request::VisualHere).0, Response::Bool(false));
+    app.call(Request::SetCurrentPath("/rows".into()));
+    assert_eq!(app.call(Request::VisualHere).0, Response::Bool(true));
+    assert_eq!(app.call(Request::VisualBegin).0, Response::Done(Ok(())));
+    assert_eq!(app.call(Request::VisualEnd).0, Response::Done(Ok(())));
+    let rows = encode(&[FfonElement::new_str("a"), FfonElement::new_str("b")]);
+    let after = "x".to_owned();
+    assert_eq!(
+        app.call(Request::PasteRows { after, rows }).0,
+        Response::Done(Err("2 after x".into()))
+    );
+    app.close();
+}
+
+/// The steps come in two messages and run beside the calls.
+#[test]
+fn a_file_job_runs_beside_the_calls() {
+    let _turn = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    std::fs::write(at("a"), "one").unwrap();
+    std::fs::write(at("b"), "two").unwrap();
+    let copy = |from: &str, to: &str| crate::FileJob {
+        steps: vec![crate::FileStep::Copy {
+            from: at(from),
+            to: at(to),
+        }],
+    };
+    let mut app = App::start();
+    init(&mut app, Vec::new());
+    assert_eq!(
+        app.call(Request::TakeFileJob).0,
+        Response::FileJob(crate::FileJobProgress::default())
+    );
+    for (job, last) in [(copy("a", "c"), false), (copy("b", "d"), true)] {
+        let request = Request::StartFileJob { job, last };
+        assert_eq!(app.call(request).0, Response::Bool(true));
+    }
+    let mut done = Vec::new();
+    loop {
+        let Response::FileJob(p) = app.call(Request::TakeFileJob).0 else {
+            panic!("not a file job's progress");
+        };
+        assert_eq!(p.failed, Vec::new());
+        done.extend(p.done.into_iter().map(|d| d.step));
+        if p.ended {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(done, [0, 1]);
+    assert_eq!(std::fs::read_to_string(at("c")).unwrap(), "one");
+    assert_eq!(std::fs::read_to_string(at("d")).unwrap(), "two");
+    app.call(Request::SetCurrentPath("/none".into()));
+    let request = Request::StartFileJob {
+        job: copy("a", "e"),
+        last: true,
+    };
+    assert_eq!(app.call(request).0, Response::Bool(false));
     app.close();
 }

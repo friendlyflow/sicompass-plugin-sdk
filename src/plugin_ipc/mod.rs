@@ -184,6 +184,34 @@ pub enum Request {
         data: String,
         field: crate::input::FieldContext,
     },
+    /// Whether visual mode is offered at the current path, as `Bool`. Since
+    /// protocol 1.9.
+    VisualHere,
+    /// The calls until [`Request::VisualEnd`] are one action on many rows.
+    /// Answered with `Done`. Since protocol 1.9.
+    VisualBegin,
+    /// The last call of the action was made: write now. Answered with `Done`,
+    /// and an error means none of it was written. Since protocol 1.9.
+    VisualEnd,
+    /// Insert whole rows, with what is under them, after the row `after` (empty in
+    /// an empty list). Answered with `Done`. Since protocol 1.9.
+    PasteRows {
+        after: String,
+        rows: Ffon,
+    },
+    /// Copy, move and delete files on a thread of the plugin's own. The steps can
+    /// come in more than one message, and the job starts with the `last`.
+    /// Answered with `Bool`, `false` when the plugin has no file jobs. Since
+    /// protocol 1.9.
+    StartFileJob {
+        job: crate::file_job::FileJob,
+        last: bool,
+    },
+    /// How far the job is, as [`Response::FileJob`]. Since protocol 1.9.
+    TakeFileJob,
+    /// Stop the job at the next chance. [`Request::TakeFileJob`] still says what
+    /// it did. Since protocol 1.9.
+    StopFileJob,
 }
 
 /// What a plugin is told when it starts.
@@ -244,6 +272,8 @@ pub enum Response {
     Rules(Vec<Rule>),
     /// Answers [`Request::ApplyFieldAction`]. Since protocol 1.8.
     FieldEdit(Option<crate::input::Edited>),
+    /// Answers [`Request::TakeFileJob`]. Since protocol 1.9.
+    FileJob(crate::file_job::FileJobProgress),
 }
 
 /// What a plugin asks the app.
@@ -574,6 +604,34 @@ mod tests {
                 reduce_motion: true,
                 focused: true,
             }),
+            Request::VisualHere,
+            Request::VisualBegin,
+            Request::VisualEnd,
+            Request::PasteRows {
+                after: "<input><src=3>x</input>".into(),
+                rows: ffon(),
+            },
+            Request::StartFileJob {
+                job: crate::FileJob {
+                    steps: vec![
+                        crate::FileStep::Trash { path: "/a".into() },
+                        crate::FileStep::Copy {
+                            from: "/a".into(),
+                            to: "/b".into(),
+                        },
+                        crate::FileStep::Cut {
+                            from: "/a".into(),
+                            to: "/b".into(),
+                        },
+                        crate::FileStep::Restore {
+                            side_effect: vec![0, 255],
+                        },
+                    ],
+                },
+                last: true,
+            },
+            Request::TakeFileJob,
+            Request::StopFileJob,
         ];
         for (i, request) in requests.into_iter().enumerate() {
             round_trip(Message::Call {
@@ -649,6 +707,26 @@ mod tests {
                 }],
             }),
             Response::Completions(Completions::default()),
+            Response::FileJob(crate::FileJobProgress::default()),
+            Response::FileJob(crate::FileJobProgress {
+                finished: 2,
+                percent: Some(45),
+                done: vec![crate::FileDone {
+                    step: 0,
+                    side_effect: vec![1, 2, 3],
+                }],
+                failed: vec![
+                    crate::FileFailed {
+                        step: 1,
+                        reason: crate::FileRefusal::IntoItself,
+                    },
+                    crate::FileFailed {
+                        step: 2,
+                        reason: crate::FileRefusal::Other("why".into()),
+                    },
+                ],
+                ended: false,
+            }),
             Response::CanvasSpec(None),
             Response::FieldEdit(None),
             Response::FieldEdit(Some(crate::input::Edited {

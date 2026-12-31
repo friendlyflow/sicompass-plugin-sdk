@@ -47,8 +47,10 @@ Sicompass. Add `system-fonts` to find the computer's fonts by family name
 - Platform helpers (trash, XDG / registry config locations)
 - `plugin_ipc`: the protocol between Sicompass and a plugin process
 - `plugin`: the `Plugin` trait, `main!`, and the plugin's side of the protocol
-  (now 1.8, which adds Ctrl+: actions on a field's selection and `StyledText`
-  on a canvas)
+  (now 1.9, which adds visual mode, an action on many rows at once, and files
+  copied and deleted in the background)
+- `file_job`: copying, cutting, deleting and restoring files on a thread of
+  their own
 - `fonts` (feature `system-fonts`): installed fonts by family name, with fonts
   of the same widths standing in, on Linux, macOS and Windows
 - `package` and `tools/sicompass-plugin`: signed releases, one archive per platform

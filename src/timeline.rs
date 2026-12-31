@@ -53,6 +53,15 @@ pub enum TimelineEntry {
         payload: FfonElement,
         label: String,
     },
+    /// What visual mode did to many rows, undone as one: last to first, and redone
+    /// first to last. Files are one too, also a single one outside the mode. `id`
+    /// tells one from another, so work that runs in the background can note in its
+    /// `entries` what it did.
+    Visual {
+        id: u64,
+        label: String,
+        entries: Vec<TimelineEntry>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
