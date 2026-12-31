@@ -146,6 +146,43 @@ pub fn snapshot_within(full: &Path, budget: &mut u64) -> FsSideEffect {
     }
 }
 
+/// Whether the file or folder at `path` holds what `side_effect` kept, names and bytes.
+/// `false` when nothing was kept.
+pub fn holds_same(side_effect: &FsSideEffect, path: &Path) -> bool {
+    fn same(tree: &TrashedTree, path: &Path) -> bool {
+        let Ok(meta) = std::fs::symlink_metadata(path) else {
+            return false;
+        };
+        match tree {
+            // Kept as the file it points to, which from here may be another one.
+            TrashedTree::File(_) if meta.is_symlink() => true,
+            TrashedTree::File(bytes) => {
+                meta.is_file()
+                    && meta.len() == bytes.len() as u64
+                    && std::fs::read(path).is_ok_and(|now| now == *bytes)
+            }
+            TrashedTree::Dir(children) => {
+                meta.is_dir()
+                    && std::fs::read_dir(path).is_ok_and(|dir| dir.count() == children.len())
+                    && children
+                        .iter()
+                        .all(|(name, child)| same(child, &path.join(name)))
+            }
+        }
+    }
+    match side_effect {
+        FsSideEffect::TrashedFile {
+            content_snapshot, ..
+        } => {
+            std::fs::symlink_metadata(path)
+                .is_ok_and(|m| m.is_file() && m.len() == content_snapshot.len() as u64)
+                && std::fs::read(path).is_ok_and(|now| now == *content_snapshot)
+        }
+        FsSideEffect::TrashedDir { content_tree, .. } => same(content_tree, path),
+        FsSideEffect::RenameOnly { .. } | FsSideEffect::None => false,
+    }
+}
+
 /// Reverse a delete by replaying its [`FsSideEffect`] snapshot.
 /// `os_restore` is asked only when the snapshot was too large to keep
 /// (`RenameOnly`), to pull the item back out of the OS trash.

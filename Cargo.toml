@@ -34,6 +34,7 @@ host = [
     "dep:intl-memoizer",
     "dep:xdg",
     "dep:winreg",
+    "dep:objc2-foundation",
 ]
 # Plugin releases: build, sign, verify and unpack `plugin.tar.gz` +
 # `release.json` (src/package.rs). For the `sicompass-plugin` tool and the Store,
@@ -103,6 +104,11 @@ xdg = { version = "3", optional = true }
 # `plugin`: moving stdin and stdout aside (src/plugin/stdio.rs).
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
+
+# Where the trash put a file, which the `trash` crate does not say (src/fs_trash.rs).
+# The version that crate uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"], optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 winreg = { version = "0.56", optional = true }

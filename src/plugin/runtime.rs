@@ -563,6 +563,8 @@ fn dispatch<T: Plugin>(p: &mut T, jobs: &mut Jobs, request: Request) -> Response
             }
             R::Unit
         }
+        Request::TrashHere => R::Bool(p.trash_here()),
+        Request::FileOf(row) => R::OptStr(p.file_of(&row)),
     }
 }
 
@@ -789,6 +791,23 @@ pub mod desktop {
         done(HostRequest::Restore(path.to_owned()))
     }
 
+    /// What is in the user's trash, of every disk. macOS refuses it until the user
+    /// gives sicompass Full Disk Access: the error is then
+    /// [`crate::plugin_abi::NO_TRASH_ACCESS`]. Since protocol 1.10.
+    pub fn trashed() -> Result<Vec<crate::TrashItem>, String> {
+        match ask(HostRequest::TrashList) {
+            Some(HostResponse::Trash(r)) => r,
+            Some(other) => Err(format!("unexpected answer from sicompass: {other:?}")),
+            None => Err(NOT_IN_SICOMPASS.to_owned()),
+        }
+    }
+
+    /// The file of the trash's item `id` has left it: take away what the system noted
+    /// about it. A file job does so itself. Since protocol 1.10.
+    pub fn forget_trashed(id: &str) -> Result<(), String> {
+        done(HostRequest::TrashForget(id.to_owned()))
+    }
+
     /// The app's trash as a file job uses it, for
     /// [`crate::plugin::Plugin::file_desk`].
     pub struct Trash;
@@ -800,6 +819,14 @@ pub mod desktop {
 
         fn restore(&self, path: &Path) -> Result<(), String> {
             restore(&path.to_string_lossy())
+        }
+
+        fn trashed(&self) -> Result<Vec<crate::TrashItem>, String> {
+            trashed()
+        }
+
+        fn forget(&self, id: &str) -> Result<(), String> {
+            forget_trashed(id)
         }
     }
 

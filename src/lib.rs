@@ -99,7 +99,9 @@ pub use dashboard::{
     DashboardRequest, DashboardRule, DashboardSelection, RuleAxis,
 };
 pub use ffon::{FfonElement, FfonObject, IdArray};
-pub use file_job::{FileDone, FileFailed, FileJob, FileJobProgress, FileRefusal, FileStep};
+pub use file_job::{
+    FileDone, FileFailed, FileJob, FileJobProgress, FileRefusal, FileStep, TrashItem,
+};
 pub use placeholders::{
     CI_PLACEHOLDER, I_PLACEHOLDER, is_ci_placeholder, is_i_placeholder, new_obj_with_i_placeholder,
     seed_i_placeholders,

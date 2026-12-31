@@ -466,6 +466,22 @@ pub trait Plugin: Sized + 'static {
         None
     }
 
+    /// Whether the rows at the current path are what is in the system trash (trash
+    /// mode). The app then calls itself so, asks before it calls `delete_item`, which
+    /// is for good there, offers `r` for the command [`crate::plugin_abi::REVERT_COMMAND`],
+    /// and never takes a row for a file of the folder `current_path` names. Since protocol
+    /// 1.10.
+    fn trash_here(&self) -> bool {
+        false
+    }
+
+    /// Where the file is that a row of the trash stands for, so it can be copied out.
+    /// `row` is the whole row, as `fetch` gave it. Since protocol
+    /// 1.10.
+    fn file_of(&self, _row: &str) -> Option<String> {
+        None
+    }
+
     // ---- Subtree refresh ---------------------------------------------------
 
     fn fetch_subtree_children(&mut self) -> Option<Vec<FfonElement>> {

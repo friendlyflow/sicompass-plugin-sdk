@@ -212,6 +212,12 @@ pub enum Request {
     /// Stop the job at the next chance. [`Request::TakeFileJob`] still says what
     /// it did. Since protocol 1.9.
     StopFileJob,
+    /// Whether the rows at the current path are what is in the trash, as `Bool`.
+    /// Since protocol 1.10.
+    TrashHere,
+    /// The file a row of the trash stands for, as `OptStr`: its path now. Since
+    /// protocol 1.10.
+    FileOf(String),
 }
 
 /// What a plugin is told when it starts.
@@ -317,6 +323,11 @@ pub enum HostRequest {
         url: String,
         page: Ffon,
     },
+    /// What is in the user's trash, as [`HostResponse::Trash`]. Since protocol 1.10.
+    TrashList,
+    /// The file of the trash's item with this id has left it: take away what the
+    /// system noted about it. Since protocol 1.10.
+    TrashForget(String),
 }
 
 /// The app's answer to a [`HostRequest`].
@@ -332,6 +343,8 @@ pub enum HostResponse {
     Oauth(Result<OauthReply, String>),
     /// The app does not know this request (it speaks an older minor).
     Unsupported,
+    /// Answers [`HostRequest::TrashList`]. Since protocol 1.10.
+    Trash(Result<Vec<crate::file_job::TrashItem>, String>),
 }
 
 // ---------------------------------------------------------------------------
@@ -632,6 +645,24 @@ mod tests {
             },
             Request::TakeFileJob,
             Request::StopFileJob,
+            Request::StartFileJob {
+                job: crate::FileJob {
+                    steps: vec![
+                        crate::FileStep::Move {
+                            from: "/a".into(),
+                            to: "/b".into(),
+                            trashed: Some("/a.trashinfo".into()),
+                        },
+                        crate::FileStep::Purge {
+                            id: "/a.trashinfo".into(),
+                            file: "/a".into(),
+                        },
+                    ],
+                },
+                last: true,
+            },
+            Request::TrashHere,
+            Request::FileOf("<id>1</id><input>x</input>".into()),
         ];
         for (i, request) in requests.into_iter().enumerate() {
             round_trip(Message::Call {
@@ -889,6 +920,8 @@ mod tests {
                 url: s(),
                 page: ffon(),
             },
+            HostRequest::TrashList,
+            HostRequest::TrashForget(s()),
         ];
         for (i, request) in requests.into_iter().enumerate() {
             round_trip(Message::HostCall {
@@ -915,6 +948,16 @@ mod tests {
                 query: "code=1".into(),
             })),
             HostResponse::Unsupported,
+            HostResponse::Trash(Err(s())),
+            HostResponse::Trash(Ok(vec![crate::TrashItem {
+                id: "/t/info/a.trashinfo".into(),
+                name: "a".into(),
+                original: Some("/home/a".into()),
+                deleted: Some(-1),
+                file: "/t/files/a".into(),
+                is_dir: false,
+                size: Some(3),
+            }])),
         ];
         for (i, response) in responses.into_iter().enumerate() {
             round_trip(Message::HostReply {

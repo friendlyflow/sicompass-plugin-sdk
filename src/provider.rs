@@ -501,6 +501,20 @@ pub trait Provider: Send + 'static {
     /// what it did.
     fn stop_file_job(&mut self) {}
 
+    /// Whether the rows at the current path are what is in the system trash (trash
+    /// mode). The app then calls itself so, asks before it calls `delete_item`, which
+    /// is for good there, offers `r` for the command [`crate::plugin_abi::REVERT_COMMAND`],
+    /// and never takes a row for a file of the folder `current_path` names.
+    fn trash_here(&self) -> bool {
+        false
+    }
+
+    /// Where the file is that a row of the trash stands for, so it can be copied out.
+    /// `row` is the whole row, as `fetch` gave it.
+    fn file_of(&self, _row: &str) -> Option<String> {
+        None
+    }
+
     // ---- Optional: meta/help -----------------------------------------------
 
     /// True for providers that behave like a text editor: exiting Insert

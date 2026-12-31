@@ -317,3 +317,284 @@ fn a_rename_goes_over_nothing() {
     rename_new(&a, &tmp.path().join("A")).unwrap();
     assert_eq!(names(tmp.path()), ["A", "b"]);
 }
+
+/// A trash that says what it holds: `files` and the notes about them in `info`, as on
+/// Linux, all in a folder of the test's own.
+#[derive(Clone)]
+struct ListedDesk {
+    items: Arc<Mutex<Vec<TrashItem>>>,
+    dir: Arc<TempDir>,
+    asked: Arc<AtomicU64>,
+}
+
+impl ListedDesk {
+    fn new() -> Self {
+        ListedDesk {
+            items: Arc::default(),
+            dir: Arc::new(TempDir::new().unwrap()),
+            asked: Arc::default(),
+        }
+    }
+
+    fn item(&self, name: &str) -> Option<TrashItem> {
+        let items = self.items.lock().unwrap();
+        items.iter().rev().find(|i| i.name == name).cloned()
+    }
+}
+
+impl FileDesk for ListedDesk {
+    fn trash(&self, path: &Path) -> Result<(), String> {
+        let mut items = self.items.lock().unwrap();
+        let at = items.len();
+        let file = self.dir.path().join(format!("kept-{at}"));
+        let is_dir = std::fs::symlink_metadata(path).unwrap().is_dir();
+        std::fs::rename(path, &file).map_err(|e| e.to_string())?;
+        items.push(TrashItem {
+            id: format!("id-{at}"),
+            name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            original: Some(s(path)),
+            deleted: Some(at as i64),
+            file: s(&file),
+            is_dir,
+            size: None,
+        });
+        Ok(())
+    }
+
+    fn restore(&self, _path: &Path) -> Result<(), String> {
+        Err("not asked for".into())
+    }
+
+    fn trashed(&self) -> Result<Vec<TrashItem>, String> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        Ok(self.items.lock().unwrap().clone())
+    }
+
+    fn forget(&self, id: &str) -> Result<(), String> {
+        self.items.lock().unwrap().retain(|i| i.id != id);
+        Ok(())
+    }
+}
+
+fn run_listed(steps: Vec<FileStep>, desk: &ListedDesk) -> (Vec<FileDone>, Vec<FileFailed>) {
+    let job = FileJobRun::start(FileJob { steps }, Box::new(desk.clone()));
+    assert!(job.wait(Duration::from_secs(20)));
+    let p = job.take();
+    assert!(p.ended);
+    (p.done, p.failed)
+}
+
+fn delete(path: &Path, desk: &ListedDesk) -> FileDone {
+    let (mut done, _) = run_listed(vec![FileStep::Trash { path: s(path) }], desk);
+    done.remove(0)
+}
+
+/// Nothing of a delete that was undone stays in the trash.
+#[test]
+fn an_undone_delete_leaves_the_trash() {
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let (file, dir) = (tmp.path().join("f"), tmp.path().join("d"));
+    std::fs::write(&file, "content").unwrap();
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub").join("x"), "x").unwrap();
+    let steps = [delete(&file, &desk), delete(&dir, &desk)]
+        .map(|d| FileStep::Restore {
+            side_effect: d.side_effect,
+        })
+        .to_vec();
+    desk.asked.store(0, Ordering::Relaxed);
+    let (done, failed) = run_listed(steps, &desk);
+    assert_eq!((done.len(), failed.len()), (2, 0));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "content");
+    assert_eq!(names(&dir.join("sub")), ["x"]);
+    assert!(desk.items.lock().unwrap().is_empty());
+    assert!(names(desk.dir.path()).is_empty());
+    assert_eq!(desk.asked.load(Ordering::Relaxed), 1, "listed once a job");
+}
+
+/// Another file of that name was deleted later: that one is left where it is.
+#[test]
+fn an_undo_takes_only_its_own_file_out_of_the_trash() {
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let file = tmp.path().join("f");
+    std::fs::write(&file, "mine").unwrap();
+    let mine = delete(&file, &desk);
+    std::fs::write(&file, "other").unwrap();
+    delete(&file, &desk);
+    let back = FileStep::Restore {
+        side_effect: mine.side_effect,
+    };
+    let (done, _) = run_listed(vec![back], &desk);
+    assert_eq!(done.len(), 1);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+    let left = desk.item("f").unwrap();
+    assert_eq!(std::fs::read_to_string(left.file).unwrap(), "other");
+}
+
+#[test]
+fn a_file_goes_back_to_a_folder_that_has_gone() {
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let dir = tmp.path().join("a").join("b");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("f"), "f").unwrap();
+    delete(&dir.join("f"), &desk);
+    std::fs::remove_dir_all(tmp.path().join("a")).unwrap();
+    let item = desk.item("f").unwrap();
+    let step = FileStep::Move {
+        from: item.file,
+        to: item.original.unwrap(),
+        trashed: Some(item.id),
+    };
+    let (done, _) = run_listed(vec![step], &desk);
+    assert_eq!(done[0].moved_to(), Some(&*s(dir.join("f"))));
+    assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "f");
+    assert!(desk.item("f").is_none(), "the trash does not list it now");
+}
+
+/// Two of one name, and one that is there again: all three are kept.
+#[test]
+fn a_file_that_goes_back_replaces_nothing() {
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let file = tmp.path().join("f.txt");
+    for text in ["1", "2"] {
+        std::fs::write(&file, text).unwrap();
+        delete(&file, &desk);
+    }
+    std::fs::write(&file, "now").unwrap();
+    let steps = desk
+        .trashed()
+        .unwrap()
+        .into_iter()
+        .map(|i| FileStep::Move {
+            from: i.file,
+            to: s(&file),
+            trashed: Some(i.id),
+        })
+        .collect();
+    let (done, failed) = run_listed(steps, &desk);
+    assert_eq!((done.len(), failed.len()), (2, 0));
+    let text = |n: &str| std::fs::read_to_string(tmp.path().join(n)).unwrap();
+    assert_eq!(text("f.txt"), "now");
+    assert_eq!(text("f.txt (copy 1)"), "1");
+    assert_eq!(text("f.txt (copy 2)"), "2");
+}
+
+/// Part of a trashed folder goes back on its own, and the rest stays an item.
+#[test]
+fn part_of_a_trashed_folder_moves_and_the_folder_stays() {
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let dir = tmp.path().join("photos");
+    std::fs::create_dir_all(dir.join("2024")).unwrap();
+    for n in ["a", "b"] {
+        std::fs::write(dir.join("2024").join(n), n).unwrap();
+    }
+    delete(&dir, &desk);
+    let item = desk.item("photos").unwrap();
+    let inside = Path::new(&item.file).join("2024").join("a");
+    let step = |from: &Path, to: &Path| FileStep::Move {
+        from: s(from),
+        to: s(to),
+        trashed: None,
+    };
+    let back = dir.join("2024").join("a");
+    let (done, _) = run_listed(vec![step(&inside, &back)], &desk);
+    assert_eq!(done.len(), 1);
+    assert_eq!(names(&dir.join("2024")), ["a"]);
+    assert_eq!(names(&Path::new(&item.file).join("2024")), ["b"]);
+    assert!(desk.item("photos").is_some());
+    // And in again, which is its undo.
+    run_listed(vec![step(&back, &inside)], &desk);
+    assert_eq!(names(&Path::new(&item.file).join("2024")), ["a", "b"]);
+}
+
+#[test]
+fn a_purge_deletes_what_the_trash_lists_and_nothing_else() {
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let (gone, real) = (tmp.path().join("gone"), tmp.path().join("real"));
+    std::fs::create_dir_all(gone.join("sub")).unwrap();
+    std::fs::write(gone.join("sub").join("x"), "x").unwrap();
+    std::fs::write(&real, "real").unwrap();
+    delete(&gone, &desk);
+    let item = desk.item("gone").unwrap();
+    let purge = |id: &str, file: &str| FileStep::Purge {
+        id: id.to_owned(),
+        file: file.to_owned(),
+    };
+    let steps = vec![
+        purge(&item.id, &s(&real)),
+        purge("other", &s(&real)),
+        purge(&item.id, &item.file),
+    ];
+    let (done, failed) = run_listed(steps, &desk);
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "real");
+    assert_eq!(failed.iter().map(|f| f.step).collect::<Vec<_>>(), [0, 1]);
+    assert_eq!(done.iter().map(|d| d.step).collect::<Vec<_>>(), [2]);
+    assert!(names(desk.dir.path()).is_empty());
+    assert!(desk.item("gone").is_none());
+    // A desk that cannot list its trash has nothing to purge.
+    let (_, failed) = run_all(vec![purge("a", &s(&real))], &FakeDesk::default());
+    assert_eq!(failed.len(), 1);
+    assert!(real.exists());
+}
+
+/// A link in the trash goes, what it points to stays, and a read-only folder is no
+/// hindrance.
+#[cfg(unix)]
+#[test]
+fn a_purge_follows_no_link_and_empties_a_read_only_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = TempDir::new().unwrap();
+    let desk = ListedDesk::new();
+    let (dir, real) = (tmp.path().join("dir"), tmp.path().join("real"));
+    std::fs::create_dir_all(dir.join("locked")).unwrap();
+    std::fs::create_dir(&real).unwrap();
+    std::fs::write(real.join("keep"), "keep").unwrap();
+    std::os::unix::fs::symlink(&real, dir.join("locked").join("link")).unwrap();
+    std::fs::write(dir.join("locked").join("x"), "x").unwrap();
+    let read_only = std::fs::Permissions::from_mode(0o555);
+    std::fs::set_permissions(dir.join("locked"), read_only).unwrap();
+    delete(&dir, &desk);
+    let item = desk.item("dir").unwrap();
+    let step = FileStep::Purge {
+        id: item.id,
+        file: item.file,
+    };
+    let (done, failed) = run_listed(vec![step], &desk);
+    assert_eq!((done.len(), failed.len()), (1, 0));
+    assert_eq!(names(&real), ["keep"]);
+    assert!(names(desk.dir.path()).is_empty());
+}
+
+/// To another disk it is a copy, and then the original goes.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_move_to_another_disk_copies() {
+    use std::os::unix::fs::MetadataExt;
+    let here = TempDir::new().unwrap();
+    let Ok(there) = TempDir::new_in("/dev/shm") else {
+        return;
+    };
+    let disk = |d: &TempDir| std::fs::metadata(d.path()).unwrap().dev();
+    if disk(&here) == disk(&there) {
+        return;
+    }
+    let dir = here.path().join("dir");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("x"), "x").unwrap();
+    let to = there.path().join("new").join("dir");
+    let step = FileStep::Move {
+        from: s(&dir),
+        to: s(&to),
+        trashed: None,
+    };
+    let (done, _) = run_all(vec![step], &FakeDesk::default());
+    assert_eq!(done[0].moved_to(), Some(&*s(&to)));
+    assert_eq!(std::fs::read_to_string(to.join("x")).unwrap(), "x");
+    assert!(names(here.path()).is_empty());
+}

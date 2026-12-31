@@ -10,7 +10,8 @@
 //! - A copy is made under a temporary name beside its place and renamed when it
 //!   is complete, so a stopped copy never leaves half a file that looks whole.
 //! - Nothing is written over: a copy or a restore onto a name that is taken
-//!   fails.
+//!   fails, and a move gets another name.
+//! - Only a [`FileStep::Purge`] deletes for good, and only what the trash lists.
 //! - [`FileJobRun::stop`] ends it at the next step, or halfway through a copy,
 //!   which is then taken away. What was finished stays: undoing that is a job of
 //!   its own, made from what [`FileJobProgress::done`] says.
@@ -60,6 +61,18 @@ pub enum FileStep {
     Cut { from: String, to: String },
     /// Put a deleted item back: a snapshot from [`FileDone::side_effect`].
     Restore { side_effect: Vec<u8> },
+    /// Move `from` to `to`, to another disk too. The folders on the way to `to` are
+    /// made, and when the name is taken it becomes `name (copy 1)`:
+    /// [`FileDone::moved_to`] says where it is. `from` can be an item of the trash,
+    /// with `trashed` its [`TrashItem::id`], or something inside one, without.
+    Move {
+        from: String,
+        to: String,
+        trashed: Option<String>,
+    },
+    /// Delete an item of the trash ([`TrashItem::id`] and [`TrashItem::file`]) for
+    /// good. There is no undo. Refused for a file the trash does not list.
+    Purge { id: String, file: String },
 }
 
 impl FileStep {
@@ -67,7 +80,10 @@ impl FileStep {
     pub fn path(&self) -> String {
         match self {
             FileStep::Trash { path } => path.clone(),
-            FileStep::Copy { from, .. } | FileStep::Cut { from, .. } => from.clone(),
+            FileStep::Copy { from, .. }
+            | FileStep::Cut { from, .. }
+            | FileStep::Move { from, .. } => from.clone(),
+            FileStep::Purge { file, .. } => file.clone(),
             FileStep::Restore { side_effect } => fs_snapshot::decode(side_effect)
                 .as_ref()
                 .and_then(original_path)
@@ -82,6 +98,10 @@ impl FileStep {
             FileStep::Trash { path } => path.len(),
             FileStep::Copy { from, to } | FileStep::Cut { from, to } => from.len() + to.len(),
             FileStep::Restore { side_effect } => side_effect.len(),
+            FileStep::Move { from, to, trashed } => {
+                from.len() + to.len() + trashed.as_ref().map_or(0, String::len)
+            }
+            FileStep::Purge { id, file } => id.len() + file.len(),
         }
     }
 }
@@ -119,8 +139,18 @@ pub struct FileDone {
     /// Which step, by its place in the job.
     pub step: u32,
     /// What an undo needs, as [`fs_snapshot::encode`] writes it: the deleted
-    /// item for a trash or a cut, empty for a copy or a restore.
+    /// item for a trash or a cut, empty for a copy, a restore or a purge. For a
+    /// move it is the path the file got, see [`FileDone::moved_to`].
     pub side_effect: Vec<u8>,
+}
+
+impl FileDone {
+    /// Where a [`FileStep::Move`] put the file.
+    pub fn moved_to(&self) -> Option<&str> {
+        std::str::from_utf8(&self.side_effect)
+            .ok()
+            .filter(|path| !path.is_empty())
+    }
 }
 
 /// A step that was not done, and why.
@@ -210,6 +240,34 @@ pub trait FileDesk: Send {
     fn trash(&self, path: &Path) -> Result<(), String>;
     /// Restore the most recently trashed item that was at `path`.
     fn restore(&self, path: &Path) -> Result<(), String>;
+    /// What is in the trash, of every disk.
+    fn trashed(&self) -> Result<Vec<TrashItem>, String> {
+        Err("the trash cannot be listed here".to_owned())
+    }
+    /// The file of item `id` has left the trash: take away what the system noted
+    /// about it.
+    fn forget(&self, _id: &str) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// One file or folder in the system trash.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TrashItem {
+    /// The system's own name for it, which stays the same while it is there.
+    pub id: String,
+    /// The name it had.
+    pub name: String,
+    /// The path it had, when that is known.
+    pub original: Option<String>,
+    /// When it was deleted, in seconds since 1970, when that is known.
+    pub deleted: Option<i64>,
+    /// Where it is now. The name in there can differ from [`TrashItem::name`].
+    pub file: String,
+    /// A folder. A link to one is not: what it points to is not in the trash.
+    pub is_dir: bool,
+    /// The bytes of a file. A folder's are not added up.
+    pub size: Option<u64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -359,11 +417,12 @@ fn run(job: &FileJob, desk: &dyn FileDesk, shared: &Shared) {
         shared.to_copy.store(bytes, Ordering::Relaxed);
     }
     let mut budget = JOB_SNAPSHOT_BYTES;
+    let mut listed = Listed::default();
     for (i, step) in job.steps.iter().enumerate() {
         if shared.stopped() {
             return;
         }
-        let outcome = do_step(step, i, desk, shared, &mut budget);
+        let outcome = do_step(step, i, desk, shared, &mut budget, &mut listed);
         let mut state = shared.state();
         match outcome {
             Ok(side_effect) => state.done.push(FileDone {
@@ -386,6 +445,7 @@ fn do_step(
     desk: &dyn FileDesk,
     shared: &Shared,
     budget: &mut u64,
+    listed: &mut Listed,
 ) -> Result<Vec<u8>, Halt> {
     match step {
         FileStep::Trash { path } => trash(&entry(path), desk, budget),
@@ -408,12 +468,146 @@ fn do_step(
             if taken(path) {
                 return Err(Halt::Failed(FileRefusal::Exists));
             }
+            if let Some(item) = listed.same_as(&effect, desk)
+                && rename_new(Path::new(&item.file), path).is_ok()
+            {
+                let _ = desk.forget(&item.id);
+                return Ok(Vec::new());
+            }
             fs_snapshot::restore(&effect, |p| desk.restore(p))
                 .map_err(|e| Halt::Failed(FileRefusal::from_text(&e)))?;
             Ok(Vec::new())
         }
+        FileStep::Move { from, to, trashed } => {
+            let from = entry(from);
+            let to = move_to(&from, Path::new(to), index, shared)?;
+            // Across disks some of it can be left behind. Then it stays listed.
+            if let Some(id) = trashed.as_ref().filter(|_| !taken(&from)) {
+                let _ = desk.forget(id);
+            }
+            Ok(to.to_string_lossy().into_owned().into_bytes())
+        }
+        FileStep::Purge { id, file } => {
+            if !listed.has(id, file, desk)? {
+                return Err(Halt::Failed(FileRefusal::Missing));
+            }
+            purge(Path::new(file), shared)?;
+            let _ = desk.forget(id);
+            Ok(Vec::new())
+        }
     }
 }
+
+/// What the trash holds, asked once for a job, at the first step that needs it.
+#[derive(Default)]
+struct Listed(Option<Result<Vec<TrashItem>, String>>);
+
+impl Listed {
+    fn items(&mut self, desk: &dyn FileDesk) -> &mut Result<Vec<TrashItem>, String> {
+        self.0.get_or_insert_with(|| desk.trashed())
+    }
+
+    /// Whether the trash holds `file` as item `id`.
+    fn has(&mut self, id: &str, file: &str, desk: &dyn FileDesk) -> Result<bool, Halt> {
+        match self.items(desk) {
+            Ok(items) => Ok(items.iter().any(|i| i.id == id && i.file == file)),
+            Err(why) => Err(Halt::Failed(FileRefusal::from_text(why))),
+        }
+    }
+
+    /// The newest item that was where the deleted one was, if it holds the same: the
+    /// deleted one itself, which an undo takes out of the trash again.
+    fn same_as(&mut self, effect: &FsSideEffect, desk: &dyn FileDesk) -> Option<TrashItem> {
+        let path = original_path(effect)?.to_str()?;
+        let items = self.items(desk).as_mut().ok()?;
+        let at = (0..items.len())
+            .filter(|&i| items[i].original.as_deref() == Some(path))
+            .max_by_key(|&i| items[i].deleted)?;
+        fs_snapshot::holds_same(effect, Path::new(&items[at].file)).then(|| items.remove(at))
+    }
+}
+
+/// Move `from` to `wanted`, or to a name beside it that is free. Where it is now.
+fn move_to(from: &Path, wanted: &Path, index: usize, shared: &Shared) -> Result<PathBuf, Halt> {
+    std::fs::symlink_metadata(from)?;
+    let Some(dir) = wanted.parent() else {
+        return Err(Halt::Failed(FileRefusal::Missing));
+    };
+    std::fs::create_dir_all(dir)?;
+    let to = free_name(wanted);
+    match rename_new(from, &to) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::CrossesDevices => {
+            copy(from, &to, index, shared)?;
+            // The copy is whole. What cannot be taken away stays there too.
+            remove(from);
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(to)
+}
+
+/// `wanted` when nothing has that name, else the name with ` (copy N)` behind it.
+fn free_name(wanted: &Path) -> PathBuf {
+    let name = wanted.file_name().unwrap_or_default().to_string_lossy();
+    let mut free = wanted.to_path_buf();
+    let mut n = 0u32;
+    while taken(&free) {
+        n += 1;
+        free = wanted.with_file_name(format!("{name} (copy {n})"));
+    }
+    free
+}
+
+/// Delete `path` for good, and never what a link in it points to.
+fn purge(path: &Path, shared: &Shared) -> Result<(), Halt> {
+    if shared.stopped() {
+        return Err(Halt::Stopped);
+    }
+    let meta = match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        other => other?,
+    };
+    if meta.is_dir() {
+        may_empty(path, &meta);
+        for child in std::fs::read_dir(path)? {
+            purge(&child?.path(), shared)?;
+        }
+        Ok(std::fs::remove_dir(path)?)
+    } else {
+        may_remove(path, &meta);
+        // On Windows a link to a folder goes as a folder does.
+        std::fs::remove_file(path).or_else(|e| std::fs::remove_dir(path).map_err(|_| e))?;
+        Ok(())
+    }
+}
+
+/// A folder that is read-only, as some tools leave them, cannot be emptied.
+#[cfg(unix)]
+fn may_empty(path: &Path, meta: &std::fs::Metadata) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = meta.permissions().mode();
+    if mode & 0o700 != 0o700 {
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o700));
+    }
+}
+
+#[cfg(not(unix))]
+fn may_empty(_path: &Path, _meta: &std::fs::Metadata) {}
+
+/// Windows refuses to delete a read-only file.
+#[cfg(windows)]
+fn may_remove(path: &Path, meta: &std::fs::Metadata) {
+    let mut rights = meta.permissions();
+    if rights.readonly() && !meta.is_symlink() {
+        #[allow(clippy::permissions_set_readonly_false)]
+        rights.set_readonly(false);
+        let _ = std::fs::set_permissions(path, rights);
+    }
+}
+
+#[cfg(not(windows))]
+fn may_remove(_path: &Path, _meta: &std::fs::Metadata) {}
 
 fn trash(path: &Path, desk: &dyn FileDesk, budget: &mut u64) -> Result<Vec<u8>, Halt> {
     std::fs::symlink_metadata(path)?;
@@ -603,11 +797,35 @@ fn size_to_copy(job: &FileJob, shared: &Shared) -> Option<u64> {
     let until = Instant::now() + SIZING_BUDGET;
     let mut sum = 0;
     for step in &job.steps {
-        if let FileStep::Copy { from, .. } | FileStep::Cut { from, .. } = step {
-            add(&entry(from), &mut sum, until, shared)?;
+        match step {
+            FileStep::Copy { from, .. } | FileStep::Cut { from, .. } => {
+                add(&entry(from), &mut sum, until, shared)?;
+            }
+            FileStep::Move { from, to, .. } if other_disk(&entry(from), Path::new(to)) => {
+                add(&entry(from), &mut sum, until, shared)?;
+            }
+            _ => {}
         }
     }
     Some(sum)
+}
+
+/// Whether moving `from` to `to` has to copy it, where that can be told.
+#[cfg(unix)]
+fn other_disk(from: &Path, to: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let here = std::fs::symlink_metadata(from).ok().map(|m| m.dev());
+    let there = to
+        .ancestors()
+        .skip(1)
+        .find_map(|dir| std::fs::metadata(dir).ok())
+        .map(|m| m.dev());
+    here != there
+}
+
+#[cfg(not(unix))]
+fn other_disk(_from: &Path, _to: &Path) -> bool {
+    false
 }
 
 // ---------------------------------------------------------------------------

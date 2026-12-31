@@ -26,8 +26,10 @@ use crate::plugin_manifest::Permissions;
 /// of the computer's, bold, italic, underlined), 1.9 visual mode
 /// (`Request::VisualHere`, `Request::VisualBegin`, `Request::VisualEnd`,
 /// `Request::PasteRows`) and files in the background
-/// (`Request::StartFileJob`, `Request::TakeFileJob`, `Request::StopFileJob`).
-pub const PROTOCOL_VERSION: &str = "1.9";
+/// (`Request::StartFileJob`, `Request::TakeFileJob`, `Request::StopFileJob`), 1.10
+/// trash mode (`Request::TrashHere`, `Request::FileOf`, `HostRequest::TrashList`,
+/// `HostRequest::TrashForget`).
+pub const PROTOCOL_VERSION: &str = "1.10";
 
 /// The `abi` a release of a plugin process names in `release.json`. An app
 /// from before sicompass 0.3 does not know it and refuses the release rather
@@ -103,6 +105,24 @@ pub const RENDER_URL_COMMAND: &str = "sicompass:render-url";
 /// the prompt, the level's last row, an `<input>`. The app never sends it to
 /// `handle_command`. Since protocol 1.4.
 pub const COMPOSE_COMMAND: &str = "compose";
+
+/// The command id that puts a row of the trash back where it was. A plugin lists it
+/// in `commands()` while [`trash_here`](crate::Provider::trash_here) says yes, and the
+/// app then has the key `r` for it, on one row and on the checked rows of visual mode.
+/// Since protocol 1.10.
+pub const REVERT_COMMAND: &str = "revert";
+
+/// The command id that deletes everything in the trash for good. The app asks the user
+/// before it sends it. Since protocol 1.10.
+pub const EMPTY_TRASH_COMMAND: &str = "empty trash";
+
+/// The command id the app sends for Escape in trash mode, from any depth: back to the
+/// folder it was opened from. A plugin does not list it. Since protocol 1.10.
+pub const LEAVE_TRASH_COMMAND: &str = "leave trash mode";
+
+/// What `desktop::trashed` answers when macOS keeps the trash closed to sicompass until
+/// the user gives it Full Disk Access.
+pub const NO_TRASH_ACCESS: &str = "no access to the trash";
 
 /// The part of a manifest the user approves, as one canonical line: sorted,
 /// deduplicated, stable across key order and case. Stored when the user grants
