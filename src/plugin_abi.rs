@@ -28,8 +28,9 @@ use crate::plugin_manifest::Permissions;
 /// `Request::PasteRows`) and files in the background
 /// (`Request::StartFileJob`, `Request::TakeFileJob`, `Request::StopFileJob`), 1.10
 /// trash mode (`Request::TrashHere`, `Request::FileOf`, `HostRequest::TrashList`,
-/// `HostRequest::TrashForget`).
-pub const PROTOCOL_VERSION: &str = "1.10";
+/// `HostRequest::TrashForget`), 1.11 the meta row ([`crate::tags::format_meta`]): no
+/// request, but an app from before it shows the mark as text.
+pub const PROTOCOL_VERSION: &str = "1.11";
 
 /// The `abi` a release of a plugin process names in `release.json`. An app
 /// from before sicompass 0.3 does not know it and refuses the release rather

@@ -47,9 +47,9 @@ Sicompass. Add `system-fonts` to find the computer's fonts by family name
 - Platform helpers (trash, XDG / registry config locations)
 - `plugin_ipc`: the protocol between Sicompass and a plugin process
 - `plugin`: the `Plugin` trait, `main!`, and the plugin's side of the protocol
-  (now 1.10: 1.9 added visual mode, an action on many rows at once, and files
-  copied and deleted in the background, and 1.10 the trash, to look in it, take
-  files out and empty it)
+  (now 1.11: 1.9 added visual mode, an action on many rows at once, and files
+  copied and deleted in the background, 1.10 the trash, to look in it, take
+  files out and empty it, and 1.11 the meta row, which `m` shows and hides)
 - `file_job`: copying, cutting, deleting and restoring files, and
   moving them out of the trash, on a thread of
   their own

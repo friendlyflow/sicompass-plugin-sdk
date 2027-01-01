@@ -114,6 +114,7 @@ const BUTTON_OPEN: &str = "<button>";
 const BUTTON_CLOSE: &str = "</button>";
 const MANY_OPT_TAG: &str = "<many-opt></many-opt>";
 const ONE_OPT_TAG: &str = "<one-opt></one-opt>";
+const META_TAG: &str = "<meta>";
 
 // ---------------------------------------------------------------------------
 // <input>...</input>
@@ -273,6 +274,25 @@ pub fn format_id(id: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// <meta> — the row of a list that is about the list itself
+// ---------------------------------------------------------------------------
+
+/// Whether a row is the meta of its list: what holds the list's hash, its sync state or
+/// its settings. The app hides it until the user asks for it with `m`.
+///
+/// Only at the very start of a row, which is where [`format_meta`] puts it, so that no
+/// text inside a field is ever taken for one.
+pub fn has_meta(text: &str) -> bool {
+    text.starts_with(META_TAG)
+}
+
+/// The row that is the meta of its list, called `label`. [`strip_display`] gives `label`
+/// back.
+pub fn format_meta(label: &str) -> String {
+    format!("{META_TAG}{label}")
+}
+
+// ---------------------------------------------------------------------------
 // <src=N> / <srcins=N> — editor source-line annotations (internal to editor provider)
 // ---------------------------------------------------------------------------
 
@@ -374,6 +394,9 @@ pub fn extract_button_display_text(text: &str) -> Option<String> {
 ///
 /// Mirrors `providerTagStripDisplay` in `tags.c`.
 pub fn strip_display(text: &str) -> String {
+    // Here and not below, which reads what is left of a row again after each tag: a
+    // field holding the word `<meta>` is not a meta row.
+    let text = text.strip_prefix(META_TAG).unwrap_or(text);
     unescape(&strip_keeping_escapes(text))
 }
 
@@ -712,6 +735,29 @@ pub fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_meta_row_is_marked_at_its_start_and_reads_as_its_label() {
+        let row = format_meta("meta");
+        assert!(has_meta(&row));
+        assert_eq!(strip_display(&row), "meta");
+        assert_eq!(strip_display(&crate::markup::plain(&row)), "meta");
+        assert!(has_meta(&crate::markup::plain(&row)));
+    }
+
+    #[test]
+    fn what_a_user_wrote_is_never_a_meta_row() {
+        for row in [
+            "meta".to_owned(),
+            format_input("<meta>x"),
+            format!("{}<meta>x", format_src(3)),
+            escape("<meta>x"),
+        ] {
+            assert!(!has_meta(&row), "{row}");
+        }
+        assert_eq!(strip_display(&format_input("<meta>x")), "<meta>x");
+        assert_eq!(strip_display(&escape("<meta>x")), "<meta>x");
+    }
 
     fn spans(text: &str) -> Vec<String> {
         let shown: Vec<char> = strip_display(text).chars().collect();

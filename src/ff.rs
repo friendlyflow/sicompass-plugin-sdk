@@ -466,16 +466,17 @@ fn element(node: &Node, n: usize) -> FfonElement {
 }
 
 /// `elements` (a level of [`FfDoc::to_ffon`]), and the children of every
-/// branch among them, each led by a childless `header` Obj, the way a `.ff`
+/// branch among them, each led by a childless meta row
+/// ([`crate::tags::format_meta`]), the way a `.ff`
 /// tree is shown in the app. Childless, so the app fetches it every time it is
 /// opened, and the hash a provider shows in it ([`FfDoc::hash_hex`]) is never
-/// one from before the last edit. `header` is the word in the user's language.
-pub fn with_headers(elements: Vec<FfonElement>, header: &str) -> Vec<FfonElement> {
+/// one from before the last edit. `label` is the word for it in the user's language.
+pub fn with_meta(elements: Vec<FfonElement>, label: &str) -> Vec<FfonElement> {
     let mut out = Vec::with_capacity(elements.len() + 1);
-    out.push(FfonElement::new_obj(header));
+    out.push(FfonElement::new_obj(crate::tags::format_meta(label)));
     out.extend(elements.into_iter().map(|elem| match elem {
         FfonElement::Obj(mut obj) => {
-            obj.children = with_headers(std::mem::take(&mut obj.children), header);
+            obj.children = with_meta(std::mem::take(&mut obj.children), label);
             FfonElement::Obj(obj)
         }
         leaf => leaf,
@@ -527,23 +528,23 @@ mod tests {
     }
 
     #[test]
-    fn every_level_is_led_by_a_header() {
+    fn every_level_is_led_by_its_meta() {
         let doc = FfDoc::new(Node::branch(
             "",
             vec![Node::branch("a:", vec![Node::new("x")]), Node::new("b")],
         ));
-        let rows = with_headers(doc.to_ffon(&[]), "header");
+        let rows = with_meta(doc.to_ffon(&[]), "meta");
         assert_eq!(rows.len(), 3);
-        let FfonElement::Obj(head) = &rows[0] else {
-            panic!("the header is an Obj")
+        let FfonElement::Obj(meta) = &rows[0] else {
+            panic!("the meta is an Obj")
         };
-        assert_eq!(head.key, "header");
-        assert!(head.children.is_empty());
+        assert_eq!(meta.key, "<meta>meta");
+        assert!(meta.children.is_empty());
         let FfonElement::Obj(a) = &rows[1] else {
             panic!("a branch is an Obj")
         };
-        assert_eq!(a.children.len(), 2, "its header and x");
-        assert!(matches!(&a.children[0], FfonElement::Obj(h) if h.key == "header"));
+        assert_eq!(a.children.len(), 2, "its meta and x");
+        assert!(matches!(&a.children[0], FfonElement::Obj(h) if h.key == "<meta>meta"));
         assert!(matches!(&rows[2], FfonElement::Str(_)));
     }
 
