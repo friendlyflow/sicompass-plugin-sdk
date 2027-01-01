@@ -23,8 +23,8 @@
 //! sicompass_sdk::plugin::main!(Hello);
 //! ```
 //!
-//! A plugin is a program. sicompass starts it, one process per tab it is open
-//! in, and talks to it over its stdin and stdout ([`crate::plugin_ipc`]). It runs
+//! A plugin is a program. sicompass starts it when the user opens it, one process
+//! per tab it is opened in, and talks to it over its stdin and stdout ([`crate::plugin_ipc`]). It runs
 //! with the user's rights, like any program they start: threads, files, sockets,
 //! child processes and the network are plain `std` (or any crate). What only
 //! the app knows, it asks the app for: [`host`] (settings, translations, a page
@@ -194,6 +194,10 @@ pub trait Plugin: Sized + 'static {
 
     // ---- Lifecycle ---------------------------------------------------------
 
+    /// Called once, right after the start: when the user opens the plugin in a tab,
+    /// not when sicompass starts. After an install, an update or a change of language
+    /// sicompass also starts it once just to ask [`Plugin::describe`] and
+    /// [`Plugin::commands`], and lets it go.
     fn init(&mut self) {}
     fn cleanup(&mut self) {}
 
